@@ -2,9 +2,12 @@ import type { Guild } from "discord.js";
 import fs from "fs";
 import http from "http";
 import path from "path";
+import { config } from "./config";
 import type { EloDb, HallOfFameSnapshotRow, PlayerRating } from "./db";
 import { takeDiscordHumanLeaderboardPaged } from "./discordDisplayNames";
 import type { GraphHttpPlatformContext } from "./graphHttpPlatformContext";
+import { computeHallOfFameAwards } from "./hallOfFameAwards";
+import { canonicalLeaderboardLabel } from "./identityMap";
 import { opsLog } from "./opsLog";
 import { takeSlackHumanLeaderboardPaged, type SlackInfoClient } from "./slackDisplayNames";
 import { SLACK_GUILD_ID } from "./tenants";
@@ -50,6 +53,7 @@ function bearerToken(req: http.IncomingMessage): string | null {
 function resolvePublicGuildId(db: EloDb, url: URL): string | null {
   const explicit = url.searchParams.get("guildId")?.trim();
   if (explicit) return explicit;
+  if (config.sharedGuildId) return config.sharedGuildId;
   const preferred = process.env.PUBLIC_GRAPH_GUILD_ID?.trim() || process.env.DISCORD_GUILD_ID?.trim();
   if (preferred) return preferred;
   const guildIds = db.listGuildIdsWithPlayerRows();
@@ -138,6 +142,11 @@ export async function handleHallOfFameRequest(
         return true;
       }
       const cycles = db.listHallOfFameCycles(guildId);
+      if (guildId === config.sharedGuildId && guildId !== SLACK_GUILD_ID) {
+        // Seasons from before the Slack and Discord pools were merged.
+        cycles.push(...db.listHallOfFameCycles(SLACK_GUILD_ID));
+        cycles.sort((a, b) => b.closedAt - a.closedAt);
+      }
       const guildName = await ctx.guildDisplayName(guildId);
       json(res, 200, { cycles, guildName });
       return true;
@@ -182,7 +191,7 @@ export async function handleHallOfFameRequest(
         });
         return true;
       }
-      const guildId = typeof j.guildId === "string" ? j.guildId.trim() : "";
+      const guildId = (typeof j.guildId === "string" && j.guildId.trim()) || config.sharedGuildId || "";
       const title = clampArchiveString(j.title, 500);
       if (!guildId || !title) {
         json(res, 400, { error: "guild_id_and_title_required" });
@@ -203,13 +212,19 @@ export async function handleHallOfFameRequest(
         typeof closedAtRaw === "number" && Number.isFinite(closedAtRaw)
           ? Math.floor(closedAtRaw)
           : Date.now();
+      const startedAt = typeof j.startedAt === "number" && Number.isFinite(j.startedAt) ? j.startedAt : 0;
       const defaultTop = Number(process.env.HALL_OF_FAME_SNAPSHOT_TOP ?? 100);
       const topN = clampInt(j.topN, 1, 500, defaultTop);
       const sorted = db.getAllPlayersSorted(guildId);
+      const seasonSnipes = db.getSeasonSnipes(guildId, startedAt);
 
       let allHumans: PlayerRating[];
-      let nameMap: Map<string, string>;
-      if (guildId === SLACK_GUILD_ID) {
+      let nameOf: (id: string) => string;
+      if (config.sharedGuildId && guildId === config.sharedGuildId) {
+        // Shared Slack + Discord pool: IDs are canonical, so names come from saved profiles.
+        allHumans = sorted.slice(0, topN);
+        nameOf = canonicalLeaderboardLabel;
+      } else if (guildId === SLACK_GUILD_ID) {
         const slackClient = ctx.getSlackArchiveClient?.() ?? null;
         if (!slackClient) {
           json(res, 400, {
@@ -220,7 +235,7 @@ export async function handleHallOfFameRequest(
         }
         const r = await takeSlackHumanLeaderboardPaged(slackClient, sorted, topN);
         allHumans = r.allHumans;
-        nameMap = r.displayNames;
+        nameOf = (id) => r.displayNames.get(id) ?? id;
       } else {
         const guild = await getGuild(guildId);
         if (!guild) {
@@ -229,14 +244,23 @@ export async function handleHallOfFameRequest(
         }
         const r = await takeDiscordHumanLeaderboardPaged(guild, sorted, topN);
         allHumans = r.allHumans;
-        nameMap = r.nameMap;
+        nameOf = (id) => r.nameMap.get(id) ?? id;
       }
       const snapshot: HallOfFameSnapshotRow[] = allHumans.map((pl, i) => ({
         rank: i + 1,
         playerId: pl.playerId,
-        displayName: nameMap.get(pl.playerId) ?? pl.playerId,
+        displayName: nameOf(pl.playerId),
         rating: pl.rating,
       }));
+
+      let awardNameOf = nameOf;
+      if (guildId !== config.sharedGuildId) {
+        // Winners can rank below topN, so look up everyone who appears in a snipe.
+        const ids = [...new Set(seasonSnipes.flatMap((s) => [s.sniperId, s.snipedId]))];
+        const names = await ctx.resolveDisplayNamesForGuild(guildId, ids);
+        awardNameOf = (id) => names.get(id) ?? id;
+      }
+      const awards = computeHallOfFameAwards(seasonSnipes, awardNameOf);
 
       const { cycleId } = db.insertHallOfFameCycle({
         guildId,
@@ -245,9 +269,10 @@ export async function handleHallOfFameRequest(
         closedAt,
         rewardsText,
         snapshot,
+        awards,
       });
-      opsLog("hof.archived", { cycleId, guildId, rows: snapshot.length });
-      json(res, 200, { cycleId, guildId, snapshotCount: snapshot.length });
+      opsLog("hof.archived", { cycleId, guildId, rows: snapshot.length, awards: awards.length });
+      json(res, 200, { cycleId, guildId, snapshotCount: snapshot.length, awards });
       return true;
     }
 

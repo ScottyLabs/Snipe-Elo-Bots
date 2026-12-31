@@ -88,13 +88,11 @@ export function mergePlayerScoresAfterLink(
 }
 
 // Returns the leaderboard display label for a canonical player ID in unified mode.
-// Format: "slack_display_name || discord_display_name".
-// Either side is the literal string "null" when that platform's name is not yet cached.
+// Format: "slack_display_name || discord_display_name" when both names are known, else whichever one is.
 export function canonicalLeaderboardLabel(canonicalId: string): string {
   const profile = _db.getProfileByCanonical(canonicalId);
-  const slackName = profile?.slackDisplayName ?? 'null';
-  const discordName = profile?.discordDisplayName ?? 'null';
-  return `${slackName} || ${discordName}`;
+  const names = [profile?.slackDisplayName, profile?.discordDisplayName].filter(Boolean);
+  return names.join(' || ') || canonicalId;
 }
 
 // Cache Slack display name into player_profiles (call after resolving name during snipe).

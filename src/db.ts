@@ -8,6 +8,7 @@ import type { FlatCsvTableSection } from "./flatCsvExportParse";
 import { looksLikeAdminDatabaseFlatCsv, parseFlatCsvExportSections } from "./flatCsvExportParse";
 import { eloEnv } from "./eloEnv";
 import { computePairRatingDeltas } from "./elo";
+import type { HallOfFameAward, SeasonSnipe } from "./hallOfFameAwards";
 import { opsLog } from "./opsLog";
 import { SLACK_GUILD_ID } from "./tenants";
 
@@ -166,6 +167,8 @@ export type HallOfFameCycle = {
   closedAt: number;
   rewardsText: string | null;
   snapshot: HallOfFameSnapshotRow[];
+  /** Empty for seasons archived before awards existed. */
+  awards: HallOfFameAward[];
   createdAt: number;
 };
 
@@ -450,6 +453,11 @@ export class EloDb {
         UPDATE snipe_duels SET platform = 'discord' WHERE platform IS NULL;
       `);
       opsLog("db.migrate", { table: "snipe_duels", column: "platform" });
+    }
+
+    if (!this.tableHasColumn("hall_of_fame_cycles", "awards_json")) {
+      this.db.exec(`ALTER TABLE hall_of_fame_cycles ADD COLUMN awards_json TEXT`);
+      opsLog("db.migrate", { table: "hall_of_fame_cycles", column: "awards_json" });
     }
   }
 
@@ -1182,6 +1190,26 @@ export class EloDb {
     }));
   }
 
+  /** Every pair that still counts (snipe/makeup, not undone) since `sinceMs`. Used for hall of fame awards. */
+  getSeasonSnipes(guildId: string, sinceMs: number): SeasonSnipe[] {
+    return this.db
+      .prepare(
+        `
+      SELECT se.snipe_id AS snipeId, se.type AS type, se.created_at AS createdAt,
+             epm.sniper_id AS sniperId, epm.sniped_id AS snipedId,
+             epm.sniper_before AS sniperBefore, epm.sniped_before AS snipedBefore,
+             epm.sniper_delta AS sniperDelta
+      FROM event_pair_matches epm
+      INNER JOIN snipe_events se ON se.snipe_id = epm.snipe_id
+      WHERE se.guild_id = ?
+        AND se.type IN ('snipe', 'makeup')
+        AND se.undone_at IS NULL
+        AND se.created_at >= ?
+    `
+      )
+      .all(guildId, sinceMs) as SeasonSnipe[];
+  }
+
   getEventPlayerChanges(snipeId: string): PlayerChange[] {
     const rows = this.db
       .prepare(
@@ -1581,6 +1609,7 @@ export class EloDb {
       closedAt: row.closed_at as number,
       rewardsText: (row.rewards_text as string | null) ?? null,
       snapshot,
+      awards: row.awards_json ? (JSON.parse(row.awards_json as string) as HallOfFameAward[]) : [],
       createdAt: row.created_at as number,
     };
   }
@@ -1593,6 +1622,7 @@ export class EloDb {
     closedAt?: number;
     rewardsText?: string | null;
     snapshot: HallOfFameSnapshotRow[];
+    awards?: HallOfFameAward[];
   }): { cycleId: string } {
     const cycleId = newId();
     const now = Date.now();
@@ -1602,8 +1632,8 @@ export class EloDb {
     const snapshotJson = JSON.stringify(args.snapshot);
     this.db
       .prepare(
-        `INSERT INTO hall_of_fame_cycles(cycle_id, guild_id, title, subtitle, closed_at, rewards_text, snapshot_json, created_at)
-         VALUES(?,?,?,?,?,?,?,?)`
+        `INSERT INTO hall_of_fame_cycles(cycle_id, guild_id, title, subtitle, closed_at, rewards_text, snapshot_json, created_at, awards_json)
+         VALUES(?,?,?,?,?,?,?,?,?)`
       )
       .run(
         cycleId,
@@ -1613,7 +1643,8 @@ export class EloDb {
         closedAt,
         rewardsText,
         snapshotJson,
-        now
+        now,
+        args.awards ? JSON.stringify(args.awards) : null
       );
     this.checkpoint();
     return { cycleId };
@@ -1622,7 +1653,7 @@ export class EloDb {
   listHallOfFameCycles(guildId: string): HallOfFameCycle[] {
     const rows = this.db
       .prepare(
-        `SELECT cycle_id, guild_id, title, subtitle, closed_at, rewards_text, snapshot_json, created_at
+        `SELECT cycle_id, guild_id, title, subtitle, closed_at, rewards_text, snapshot_json, created_at, awards_json
          FROM hall_of_fame_cycles WHERE guild_id = ? ORDER BY closed_at DESC, created_at DESC`
       )
       .all(guildId) as Record<string, unknown>[];
@@ -1632,7 +1663,7 @@ export class EloDb {
   getHallOfFameCycle(guildId: string, cycleId: string): HallOfFameCycle | null {
     const row = this.db
       .prepare(
-        `SELECT cycle_id, guild_id, title, subtitle, closed_at, rewards_text, snapshot_json, created_at
+        `SELECT cycle_id, guild_id, title, subtitle, closed_at, rewards_text, snapshot_json, created_at, awards_json
          FROM hall_of_fame_cycles WHERE guild_id = ? AND cycle_id = ?`
       )
       .get(guildId, cycleId) as Record<string, unknown> | undefined;

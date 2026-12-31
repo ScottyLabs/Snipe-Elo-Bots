@@ -1,118 +1,136 @@
-/* global fetch */
+const MAX_TIED_NAMES = 3;
 
-function escHtml(s) {
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+/** Text always goes in as text, never as HTML: names come from Slack and Discord profiles. */
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter(Boolean));
+  return node;
 }
 
-async function fetchJson(url, opts) {
-  const r = await fetch(url, opts);
-  let j = {};
-  try {
-    j = await r.json();
-  } catch (_e) {
-    /* ignore */
-  }
-  if (!r.ok) {
-    const msg = typeof j.error === "string" ? j.error : r.statusText || "error";
-    throw new Error(msg);
-  }
-  return j;
+function formatDate(ts) {
+  return new Date(ts).toLocaleDateString(undefined, { dateStyle: "long" });
 }
 
-function formatClosed(ts) {
-  try {
-    const d = new Date(ts);
-    if (Number.isNaN(d.getTime())) return "—";
-    return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  } catch (_e) {
-    return "—";
-  }
+function joinNames(names) {
+  if (names.length <= MAX_TIED_NAMES) return names.join(", ");
+  return names.slice(0, MAX_TIED_NAMES).join(", ") + " and " + (names.length - MAX_TIED_NAMES) + " more";
 }
 
-function medalClass(rank) {
-  if (rank === 1) return "medal-1";
-  if (rank === 2) return "medal-2";
-  if (rank === 3) return "medal-3";
-  return "";
-}
-
-function renderCycle(c) {
-  const rows = (c.snapshot || [])
-    .map(function (row) {
-      return (
-        "<tr>" +
-        '<td class="hall-rank ' +
-        medalClass(row.rank) +
-        '">' +
-        escHtml(row.rank) +
-        "</td>" +
-        "<td>" +
-        escHtml(row.displayName || row.playerId) +
-        "</td>" +
-        '<td class="hall-rating">' +
-        escHtml(String(row.rating)) +
-        "</td>" +
-        '<td class="muted">' +
-        escHtml(row.playerId) +
-        "</td>" +
-        "</tr>"
-      );
-    })
+function initials(name) {
+  return name
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => [...word][0].toUpperCase())
     .join("");
+}
 
-  const rewardsBlock =
-    c.rewardsText && String(c.rewardsText).trim()
-      ? '<div class="hall-rewards"><div class="hall-rewards-label">Rewards / notes</div>' +
-        escHtml(c.rewardsText) +
-        "</div>"
-      : "";
+function poster({ heading, mugshot, name, charge, stat, runnersUp }) {
+  const photo = el("div", "mugshot", el("span", "", mugshot));
+  photo.setAttribute("aria-hidden", "true");
 
-  const sub = c.subtitle ? "<p class=\"muted\">" + escHtml(c.subtitle) + "</p>" : "";
+  const card = el(
+    "article",
+    "poster",
+    el("p", "wanted", "Wanted"),
+    el("h3", "", heading),
+    photo,
+    el("p", "name", name),
+    el("p", "charge", charge),
+    el("p", "stat", stat)
+  );
+  if (runnersUp && runnersUp.length) {
+    const list = el("ul", "", ...runnersUp.map((r) => el("li", "", r.name + ": " + r.stat)));
+    card.append(el("div", "suspects", el("h4", "", "Also suspected"), list));
+  }
+  return card;
+}
 
-  return (
-    '<article class="hall-cycle">' +
-    "<h2>" +
-    escHtml(c.title) +
-    "</h2>" +
-    '<p class="hall-cycle-meta">Closed ' +
-    escHtml(formatClosed(c.closedAt)) +
-    " · snapshot at archive time</p>" +
-    sub +
-    rewardsBlock +
-    '<div class="hall-table-wrap"><table class="hall-table" aria-label="Standings snapshot">' +
-    "<thead><tr><th>#</th><th>Player</th><th>ELO</th><th>ID</th></tr></thead>" +
-    "<tbody>" +
-    (rows || "<tr><td colspan=\"4\" class=\"muted\">Empty snapshot.</td></tr>") +
-    "</tbody></table></div>" +
-    "</article>"
+function awardPoster(award) {
+  return poster({
+    heading: award.title,
+    mugshot: initials(award.winners[0]),
+    name: joinNames(award.winners) + (award.winners.length > 1 ? " (tie)" : ""),
+    charge: award.charge,
+    stat: award.stat,
+    runnersUp: award.runnersUp,
+  });
+}
+
+function rankPoster(row) {
+  return poster({
+    heading: "Public Enemy No. " + row.rank,
+    mugshot: initials(row.displayName),
+    name: row.displayName,
+    charge: "Finished the season ranked #" + row.rank,
+    stat: row.rating + " ELO",
+  });
+}
+
+function standings(rows) {
+  const head = el("tr", "", ...["#", "Player", "ELO"].map((h) => el("th", "", h)));
+  const body = rows.map((r) =>
+    el("tr", "", el("td", "", String(r.rank)), el("td", "", r.displayName), el("td", "", String(r.rating)))
+  );
+  return el(
+    "details",
+    "standings",
+    el("summary", "", "Full suspect list (" + rows.length + ")"),
+    el("table", "", el("thead", "", head), el("tbody", "", ...body))
   );
 }
 
-async function loadCycles() {
-  const data = await fetchJson("/api/hof/cycles");
-  const cycles = data.cycles || [];
-  var gn = typeof data.guildName === "string" && data.guildName ? data.guildName : "this server";
-  document.getElementById("guildLine").textContent =
-    (cycles.length ? cycles.length + " archived cycle" + (cycles.length === 1 ? "" : "s") : "No cycles yet") +
-    " · " +
-    gn;
-  const wrap = document.getElementById("cycles");
-  const empty = document.getElementById("emptyHint");
-  if (cycles.length) {
-    empty.classList.add("hidden");
-    wrap.innerHTML = cycles.map(renderCycle).join("");
-  } else {
-    empty.classList.remove("hidden");
-    wrap.innerHTML = "";
+function renderSeason(cycle) {
+  const top = cycle.snapshot.slice(0, 3);
+  document.getElementById("case").replaceChildren(
+    el(
+      "div",
+      "case-head",
+      el("h2", "", cycle.title),
+      cycle.subtitle && el("p", "", cycle.subtitle),
+      el("p", "closed", "Case closed " + formatDate(cycle.closedAt)),
+      cycle.rewardsText && el("p", "rewards", cycle.rewardsText)
+    ),
+    el("section", "board", ...top.map(rankPoster)),
+    cycle.awards.length ? el("h2", "section-title", "Season awards") : "",
+    cycle.awards.length ? el("section", "board", ...cycle.awards.map(awardPoster)) : "",
+    standings(cycle.snapshot)
+  );
+}
+
+function selectSeason(cycles, cycleId) {
+  const cycle = cycles.find((c) => c.cycleId === cycleId) || cycles[0];
+  for (const button of document.querySelectorAll("#seasons button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.id === cycle.cycleId));
   }
-  document.getElementById("main").classList.remove("hidden");
+  renderSeason(cycle);
 }
 
 async function boot() {
-  await loadCycles();
+  const response = await fetch("/api/hof/cycles");
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const { cycles } = await response.json();
+  if (!cycles.length) {
+    document.getElementById("case").replaceChildren(el("p", "notice", "No closed cases yet. Check back when the season ends."));
+    return;
+  }
+  document.getElementById("seasons").replaceChildren(
+    ...cycles.map((c) => {
+      const button = el("button", "", c.title);
+      button.type = "button";
+      button.dataset.id = c.cycleId;
+      button.addEventListener("click", () => {
+        history.replaceState(null, "", "#" + c.cycleId);
+        selectSeason(cycles, c.cycleId);
+      });
+      return button;
+    })
+  );
+  selectSeason(cycles, location.hash.slice(1));
 }
 
-boot();
+boot().catch((e) => {
+  console.error(e);
+  document.getElementById("case").replaceChildren(el("p", "notice", "Couldn't load the case files. Try refreshing."));
+});
