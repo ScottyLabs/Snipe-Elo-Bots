@@ -1,13 +1,17 @@
+/* Lemuen's palette: black hall, ivory and gold armor, pink hair, a crimson scope, blue Laterano glass. */
 :root {
-  --wall: #2b2118;
-  --wall-dark: #1d1610;
-  --paper: #ecdcb6;
-  --paper-edge: #cdb583;
-  --ink: #2a1a0e;
-  --faded: #6b4d30;
-  --blood: #8f1d14;
-  --chalk: #f3e9d2;
-  --slab: Rockwell, "Rockwell Nova", "Roboto Slab", "Courier New", serif;
+  --hall: #0f0e12;
+  --ivory: #f7f1e8;
+  --ivory-shade: #e6d9c6;
+  --gold: #b8945a;
+  --gold-light: #dcc08c;
+  --pink: #f3a3a6;
+  --crimson: #d81e46;
+  --glass: #25458f;
+  --glass-dark: #14264f;
+  --ink: #2b2227;
+  --ink-soft: #6d5a5c;
+  --display: Didot, "Bodoni 72", "Bodoni MT", "Playfair Display", Georgia, serif;
 }
 
 * {
@@ -18,32 +22,53 @@ body {
   margin: 0;
   min-height: 100vh;
   font-family: Georgia, "Times New Roman", serif;
-  color: var(--chalk);
-  background: repeating-linear-gradient(90deg, var(--wall) 0 118px, var(--wall-dark) 118px 121px) fixed;
+  color: var(--ivory);
+  background: var(--hall);
 }
 
+a {
+  color: var(--pink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--pink);
+  outline-offset: 3px;
+}
+
+/* The scope ring from her art, with shards of light behind it. */
 .masthead {
-  position: relative;
-  padding: 3.25rem 1.25rem 1.5rem;
+  padding: 3.5rem 1.25rem 2.5rem;
   text-align: center;
+  background:
+    radial-gradient(circle at 50% 115%, transparent 399px, var(--crimson) 400px 404px, transparent 405px 413px, rgba(216, 30, 70, 0.45) 414px 415px, transparent 416px),
+    repeating-conic-gradient(from 0deg at 50% 100%, rgba(247, 241, 232, 0.07) 0 3deg, transparent 3deg 11deg),
+    linear-gradient(#17151c, var(--hall));
+  border-bottom: 1px solid var(--gold);
 }
 
-.bureau {
+.halo {
+  width: 150px;
+  height: 34px;
+  margin: 0 auto 1.25rem;
+  border: 4px solid var(--ivory);
+  border-radius: 50%;
+  box-shadow: 0 0 16px rgba(243, 163, 166, 0.8), inset 0 0 10px rgba(243, 163, 166, 0.6);
+  transform: rotate(-8deg);
+}
+
+.masthead p {
   margin: 0;
-  letter-spacing: 0.12em;
+}
+
+.masthead .motto {
+  font: italic 1.1rem var(--display);
+  color: var(--gold-light);
 }
 
 h1 {
-  margin: 0.75rem 0 1.25rem;
-  font: 900 clamp(2.75rem, 10vw, 6rem) / 1 var(--slab);
-  text-transform: uppercase;
-}
-
-.graph-link {
-  position: absolute;
-  top: 1rem;
-  right: 1.25rem;
-  color: var(--chalk);
+  margin: 0.35rem 0 0.6rem;
+  font: 700 clamp(2.75rem, 9vw, 5.5rem) / 1.05 var(--display);
+  color: var(--pink);
 }
 
 .seasons {
@@ -51,31 +76,31 @@ h1 {
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.5rem;
+  margin-top: 1.5rem;
 }
 
 .seasons button {
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 1.1rem;
   font: inherit;
-  color: var(--chalk);
-  background: none;
-  border: 1px solid var(--paper-edge);
+  color: var(--ivory);
+  background: var(--hall);
+  border: 1px solid var(--gold);
   cursor: pointer;
+}
+
+.seasons button:hover {
+  border-color: var(--pink);
 }
 
 .seasons button[aria-pressed="true"] {
   color: var(--ink);
-  background: var(--paper);
-}
-
-:focus-visible {
-  outline: 3px solid #ffcf5c;
-  outline-offset: 3px;
+  background: var(--ivory);
 }
 
 main {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 0 1.25rem 4rem;
+  padding: 2rem 1.25rem 4rem;
 }
 
 .notice,
@@ -88,8 +113,8 @@ main {
 }
 
 h2 {
-  margin: 1rem 0 0;
-  font: 700 1.9rem var(--slab);
+  margin: 0;
+  font: 700 2.2rem var(--display);
 }
 
 .section-title {
@@ -98,7 +123,7 @@ h2 {
 }
 
 .closed {
-  color: var(--paper-edge);
+  color: var(--gold-light);
 }
 
 .case-head .rewards {
@@ -115,21 +140,15 @@ h2 {
   margin-top: 2rem;
 }
 
+/* Ivory plate with an inset gold line. */
 .poster {
   width: 270px;
-  padding: 1.25rem 1.1rem;
+  padding: 1.6rem 1.4rem;
   text-align: center;
   color: var(--ink);
-  background: radial-gradient(circle at 50% 35%, var(--paper) 55%, var(--paper-edge));
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.55);
-}
-
-.poster:nth-child(odd) {
-  transform: rotate(-1.2deg);
-}
-
-.poster:nth-child(3n) {
-  transform: rotate(1.4deg);
+  background: linear-gradient(160deg, var(--ivory) 60%, var(--ivory-shade));
+  outline: 1px solid var(--gold);
+  outline-offset: -9px;
 }
 
 .poster p,
@@ -139,26 +158,43 @@ h2 {
 }
 
 .poster .wanted {
-  font: 900 2.9rem / 1 var(--slab);
-  text-transform: uppercase;
+  font: 700 2.5rem / 1 var(--display);
 }
 
 .poster h3 {
-  margin-top: 0.4rem;
-  padding: 0.35rem 0;
-  font: 700 1.05rem var(--slab);
-  color: var(--blood);
-  border-block: 2px solid var(--ink);
+  margin-top: 0.5rem;
+  font: 700 1.15rem var(--display);
+  color: #b0123a;
 }
 
-/* Height chart, with a scope over the suspect. */
+/* Arched chapel window: night sky, gold stars. */
 .mugshot {
+  position: relative;
   display: grid;
-  place-items: center;
-  height: 150px;
+  place-items: end center;
+  height: 190px;
   margin: 0.9rem 0;
-  border: 2px solid var(--ink);
-  background: repeating-linear-gradient(#d8c499 0 23px, #a98f61 23px 25px);
+  padding-bottom: 18px;
+  border: 3px solid var(--gold);
+  border-radius: 110px 110px 0 0;
+  background:
+    radial-gradient(circle at 22% 42%, var(--gold-light) 0 2px, transparent 3px),
+    radial-gradient(circle at 80% 36%, var(--gold-light) 0 2px, transparent 3px),
+    radial-gradient(circle at 12% 70%, var(--gold-light) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 90% 66%, var(--gold-light) 0 1.5px, transparent 2.5px),
+    linear-gradient(var(--glass), var(--glass-dark));
+}
+
+.mugshot::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  width: 78px;
+  height: 18px;
+  border: 3px solid var(--ivory);
+  border-radius: 50%;
+  box-shadow: 0 0 10px rgba(243, 163, 166, 0.9);
+  transform: rotate(-8deg);
 }
 
 .mugshot span {
@@ -166,37 +202,37 @@ h2 {
   place-items: center;
   width: 112px;
   height: 112px;
-  font: 900 2.4rem var(--slab);
-  color: var(--paper);
-  border: 3px solid var(--blood);
+  font: 700 2.3rem var(--display);
+  color: var(--pink);
+  border: 3px solid var(--crimson);
   border-radius: 50%;
   background:
-    linear-gradient(var(--blood), var(--blood)) 50% 0 / 3px 20px no-repeat,
-    linear-gradient(var(--blood), var(--blood)) 50% 100% / 3px 20px no-repeat,
-    linear-gradient(var(--blood), var(--blood)) 0 50% / 20px 3px no-repeat,
-    linear-gradient(var(--blood), var(--blood)) 100% 50% / 20px 3px no-repeat,
-    var(--ink);
+    linear-gradient(var(--crimson), var(--crimson)) 50% 0 / 2px 18px no-repeat,
+    linear-gradient(var(--crimson), var(--crimson)) 50% 100% / 2px 18px no-repeat,
+    linear-gradient(var(--crimson), var(--crimson)) 0 50% / 18px 2px no-repeat,
+    linear-gradient(var(--crimson), var(--crimson)) 100% 50% / 18px 2px no-repeat,
+    var(--hall);
 }
 
 .poster .name {
-  font: 700 1.4rem / 1.2 var(--slab);
+  font: 700 1.45rem / 1.2 var(--display);
 }
 
 .poster .charge {
   margin-top: 0.4rem;
-  color: var(--faded);
+  color: var(--ink-soft);
 }
 
 .poster .stat {
-  margin-top: 0.7rem;
-  font: 700 1.15rem var(--slab);
+  margin-top: 0.6rem;
+  font-weight: 700;
 }
 
 .suspects {
   margin-top: 0.9rem;
-  padding-top: 0.6rem;
+  padding-top: 0.7rem;
   font-size: 0.9rem;
-  border-top: 1px dashed var(--faded);
+  border-top: 1px solid var(--gold);
 }
 
 .suspects h4,
@@ -211,12 +247,12 @@ h2 {
   max-width: 640px;
   margin: 3.5rem auto 0;
   color: var(--ink);
-  background: var(--paper);
+  background: var(--ivory);
 }
 
 .standings summary {
   padding: 1rem;
-  font: 700 1.1rem var(--slab);
+  font: 700 1.2rem var(--display);
   cursor: pointer;
 }
 
@@ -229,7 +265,7 @@ h2 {
 .standings td {
   padding: 0.45rem 1rem;
   text-align: left;
-  border-top: 1px solid var(--paper-edge);
+  border-top: 1px solid var(--ivory-shade);
   overflow-wrap: anywhere;
 }
 

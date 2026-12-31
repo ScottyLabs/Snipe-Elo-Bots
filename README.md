@@ -120,6 +120,12 @@ Use **`/makeupsnipe`** with arguments: `<sniper> <sniped1> <sniped2> …` as Sla
 
 Use **`/adjustelo`** with `<user mention> <integer delta>` (e.g. `<@U123> 50` or `<@U123> -25`). On Slack, only members listed in `ADJUSTELO_ALLOWED_SLACK_USER_IDS` may run it (comma-separated; built-in default if unset).
 
+## Seasons
+
+With a shared Slack + Discord pool (`SHARED_GUILD_ID`), seasons follow CMU semesters and are named like `26F` (fall), `27S` (spring) and `27M` (summer). At midnight Eastern after the last exam day, the bot saves the standings and awards to `/hof/`, resets ratings to `INITIAL_RATING`, and posts the results in the Slack snipe channel without pinging anyone. Snipe history is kept.
+
+Dates are in `src/semesters.ts` and run through summer 2028. Add new years from the [CMU calendar](https://www.cmu.edu/hub/calendar/); until then, later semesters close on May 15, August 15 and December 20.
+
 ## Run
 
 ```bash

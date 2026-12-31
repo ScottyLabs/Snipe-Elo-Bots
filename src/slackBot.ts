@@ -53,6 +53,7 @@ import { bountyEnv } from "./bountyEnv";
 import { bountyRecalcSuccessEphemeral, executeSlackBountyRecalc } from "./bountyRecalc";
 import { formatBountyStatusMessage } from "./bountyCommand";
 import { startSlackBountyScheduler } from "./bountySchedule";
+import { startSeasonScheduler } from "./seasonSchedule";
 import { slackGraphBoltCustomRoutes } from "./graphBoltRoutes";
 import { handleSlackPollParsed, parsePollSlashText, slackPollVoteRecordedEphemeral } from "./slackPoll";
 
@@ -2186,9 +2187,13 @@ export async function startSlackBot(params: {
   startSlackBountyScheduler(app.client, params.db, slackEffectiveGuildId(), config.slack.channelId);
 
   if (config.sharedGuildId) {
+    const sharedGuildId = config.sharedGuildId;
     void reconcileNullDisplayNames({
       slack: (ids) => resolveSlackDisplayNames(app.client, ids),
-    }).catch((e: unknown) => opsLog('identityMap.reconcileNames.slackStartupError', { error: String(e) }));
+    })
+      .catch((e: unknown) => opsLog('identityMap.reconcileNames.slackStartupError', { error: String(e) }))
+      // After names are filled in, because a closed season saves them permanently.
+      .then(() => startSeasonScheduler(app.client, params.db, sharedGuildId, config.slack.channelId));
   }
 
   opsLog("service.ready", { port: config.server.port, socketMode: useSocketMode });

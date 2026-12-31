@@ -1650,6 +1650,18 @@ export class EloDb {
     return { cycleId };
   }
 
+  /** Archive a season and reset this pool's ratings together. Snipe history is kept. */
+  closeSeason(cycle: Parameters<EloDb["insertHallOfFameCycle"]>[0], lastClosedKey: string): void {
+    this.db.transaction(() => {
+      this.insertHallOfFameCycle(cycle);
+      this.db
+        .prepare(`UPDATE players SET rating = ?, updated_at = ? WHERE guild_id = ?`)
+        .run(eloEnv.initialRating, Date.now(), cycle.guildId);
+      this.setMeta(cycle.guildId, lastClosedKey, cycle.title);
+    })();
+    this.checkpoint();
+  }
+
   listHallOfFameCycles(guildId: string): HallOfFameCycle[] {
     const rows = this.db
       .prepare(
