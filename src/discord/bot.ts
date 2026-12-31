@@ -19,6 +19,7 @@ import type { EloDb } from "../db";
 import { opsLog } from "../opsLog";
 import { L } from "../voices/voice";
 import { discordConfig } from "./configDiscord";
+import { SNIPE_CHANNEL_META_KEY } from "./guildSnipeChannels";
 import { clampDiscordMessageContent } from "./discordMessageContent";
 import {
   collectIdsForSnipeConfirmation,
@@ -61,7 +62,6 @@ import {
 } from "../identityMap";
 
 const DART = "🎯";
-const SNIPE_CHANNEL_META_KEY = "discord_snipe_channel_id";
 
 function getGuildSnipeChannelId(db: EloDb, guildId: string): string | null {
   const effectiveId = discordEffectiveGuildId(guildId);

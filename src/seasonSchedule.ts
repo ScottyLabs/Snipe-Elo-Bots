@@ -7,12 +7,12 @@ import { canonicalPlayerName } from "./identityMap";
 import { opsLog } from "./opsLog";
 import { latestEndedSemester, type Semester } from "./semesters";
 import { escapeSlackLeaderboardName } from "./slackDisplayNames";
-import { createSnipeLinker, type SlackAuthClient, type SnipeLinker } from "./snipeLinks";
+import { createSnipeLinker, type SnipeLinker } from "./snipeLinks";
 
 const LAST_CLOSED_KEY = "last_closed_season";
 const MAX_TIED_NAMES = 3;
 
-type SeasonSlackClient = SlackAuthClient & {
+type SeasonSlackClient = {
   chat: {
     postMessage: (a: {
       channel: string;
@@ -40,30 +40,30 @@ function semesterSnipes(db: EloDb, guildId: string, { previousLastDay, lastDay }
 }
 
 /**
- * 26F was saved with "slack || discord" names and awards without player IDs or links. Rebuilds it from the kept
- * snipes, leaving ranks and ratings alone. Can be deleted once it has run in production.
+ * 26F was saved with links to Slack, which hides messages after 90 days. Rebuilds it from the kept snipes
+ * with Discord links, leaving ranks and ratings alone. Can be deleted once it has run in production.
  */
-export function rebuildOldFormatSeason(db: EloDb, guildId: string, now: number, linkOf: SnipeLinker): void {
-  const semester = latestEndedSemester(calendarDateKeyInTimeZone(now, bountyEnv.timezone));
-  const cycle = db.listHallOfFameCycles(guildId).find((c) => c.title === semester.label);
-  if (!cycle) return;
-  const winners = cycle.awards.flatMap((a) => a.winners);
-  if (winners.every((w) => w.playerIds && (!w.victims || w.link !== undefined))) return;
-  db.updateHallOfFameCycle(
-    cycle.cycleId,
-    cycle.snapshot.map((r) => ({ ...r, displayName: canonicalPlayerName(r.playerId) })),
-    computeHallOfFameAwards(semesterSnipes(db, guildId, semester), canonicalPlayerName, linkOf)
-  );
-  opsLog("season.rebuilt", { guildId, label: semester.label });
-}
-
-/** Archives the last finished semester and resets ratings, once. Returns null when there is nothing to close. */
-export function closeEndedSeason(
+export async function rebuildSlackLinkedSeason(
   db: EloDb,
   guildId: string,
   now: number,
   linkOf: SnipeLinker
-): ClosedSeason | null {
+): Promise<void> {
+  const semester = latestEndedSemester(calendarDateKeyInTimeZone(now, bountyEnv.timezone));
+  const cycle = db.listHallOfFameCycles(guildId).find((c) => c.title === semester.label);
+  if (!cycle?.awards.some((a) => a.winners.some((w) => w.link?.includes(".slack.com/")))) return;
+  const awards = await computeHallOfFameAwards(semesterSnipes(db, guildId, semester), canonicalPlayerName, linkOf);
+  db.updateHallOfFameCycle(cycle.cycleId, cycle.snapshot, awards);
+  opsLog("season.rebuilt", { guildId, label: semester.label });
+}
+
+/** Archives the last finished semester and resets ratings, once. Returns null when there is nothing to close. */
+export async function closeEndedSeason(
+  db: EloDb,
+  guildId: string,
+  now: number,
+  linkOf: SnipeLinker
+): Promise<ClosedSeason | null> {
   const semester = latestEndedSemester(calendarDateKeyInTimeZone(now, bountyEnv.timezone));
   const { label, previousLastDay, lastDay } = semester;
   if (db.getMeta(guildId, LAST_CLOSED_KEY) === label) return null;
@@ -75,13 +75,15 @@ export function closeEndedSeason(
     return null;
   }
 
+  const awards = await computeHallOfFameAwards(snipes, canonicalPlayerName, linkOf);
+  // Nothing below waits, so no snipe can land between saving the ratings and resetting them.
+  if (db.getMeta(guildId, LAST_CLOSED_KEY) === label) return null;
   const snapshot = db.getAllPlayersSorted(guildId).map((p, i) => ({
     rank: i + 1,
     playerId: p.playerId,
     displayName: canonicalPlayerName(p.playerId),
     rating: p.rating,
   }));
-  const awards = computeHallOfFameAwards(snipes, canonicalPlayerName, linkOf);
   db.closeSeason(
     { guildId, title: label, subtitle: `${formatDay(previousLastDay, 1)} to ${formatDay(lastDay)}`, snapshot, awards },
     LAST_CLOSED_KEY
@@ -116,14 +118,15 @@ export function seasonAnnouncement({ label, snapshot, awards }: ClosedSeason): s
 
 /** Closes the shared Slack + Discord pool's season after each CMU semester. Also catches up after downtime. */
 export function startSeasonScheduler(client: SeasonSlackClient, db: EloDb, guildId: string, channelId: string): void {
-  let linkOf: SnipeLinker | null = null;
+  let rebuilt = false;
   const tick = async () => {
     try {
-      if (!linkOf) {
-        linkOf = await createSnipeLinker(client);
-        rebuildOldFormatSeason(db, guildId, Date.now(), linkOf);
+      const linkOf = createSnipeLinker(db, guildId);
+      if (!rebuilt) {
+        await rebuildSlackLinkedSeason(db, guildId, Date.now(), linkOf);
+        rebuilt = true;
       }
-      const closed = closeEndedSeason(db, guildId, Date.now(), linkOf);
+      const closed = await closeEndedSeason(db, guildId, Date.now(), linkOf);
       if (!closed) return;
       await client.chat.postMessage({
         channel: channelId,

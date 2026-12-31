@@ -11,7 +11,7 @@ import { canonicalPlayerName } from "./identityMap";
 import { opsLog } from "./opsLog";
 import { playerAvatarUrl } from "./playerAvatars";
 import { takeSlackHumanLeaderboardPaged, type SlackInfoClient } from "./slackDisplayNames";
-import { createSnipeLinker, type SlackAuthClient } from "./snipeLinks";
+import { createSnipeLinker } from "./snipeLinks";
 import { SLACK_GUILD_ID } from "./tenants";
 
 const MIME: Record<string, string> = {
@@ -78,7 +78,7 @@ function publicCycles(db: EloDb, guildId: string): HallOfFameCycle[] {
 export type HallOfFameHttpContext = GraphHttpPlatformContext & {
   getGuild: (guildId: string) => Promise<Guild | null>;
   /** Slack bot only: used to archive `__slack__` without a Discord `Guild`. */
-  getSlackArchiveClient?: () => (SlackInfoClient & SlackAuthClient) | null;
+  getSlackArchiveClient?: () => SlackInfoClient | null;
 };
 
 function clampInt(n: unknown, lo: number, hi: number, fallback: number): number {
@@ -281,11 +281,7 @@ export async function handleHallOfFameRequest(
         const names = await ctx.resolveDisplayNamesForGuild(guildId, ids);
         awardNameOf = (id) => names.get(id) ?? id;
       }
-      const awards = computeHallOfFameAwards(
-        seasonSnipes,
-        awardNameOf,
-        await createSnipeLinker(ctx.getSlackArchiveClient?.() ?? null)
-      );
+      const awards = await computeHallOfFameAwards(seasonSnipes, awardNameOf, createSnipeLinker(db, guildId));
 
       const { cycleId } = db.insertHallOfFameCycle({
         guildId,

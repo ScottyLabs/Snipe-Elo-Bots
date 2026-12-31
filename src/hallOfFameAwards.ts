@@ -156,11 +156,11 @@ const RULES: AwardRule[] = [
 ];
 
 /** Awards nobody qualified for are left out. */
-export function computeHallOfFameAwards(
+export async function computeHallOfFameAwards(
   snipes: SeasonSnipe[],
   nameOf: (playerId: string) => string,
   linkOf: SnipeLinker
-): HallOfFameAward[] {
+): Promise<HallOfFameAward[]> {
   const entryOf = (key: string): AwardEntry => {
     const playerIds = key.split("|");
     return { names: playerIds.map(nameOf), playerIds };
@@ -177,15 +177,15 @@ export function computeHallOfFameAwards(
       title: rule.title,
       charge: rule.charge,
       stat: rule.stat(top),
-      winners: winners.map(([key]) => {
+      winners: await Promise.all(winners.map(async ([key]) => {
         if (!rule.winningSnipe) return entryOf(key);
         const hit = rule.winningSnipe(snipes.filter((s) => s.sniperId === key), top);
         return {
           ...entryOf(key),
           victims: `${rule.victimsLabel}: ${hit.map((s) => nameOf(s.snipedId)).join(", ")}`,
-          link: linkOf(hit[0]),
+          link: await linkOf(hit[0]),
         };
-      }),
+      })),
       runnersUp: nextScores.map((score) => ({
         stat: rule.stat(score),
         entries: ranked.filter(([, n]) => n === score).map(([key]) => entryOf(key)),

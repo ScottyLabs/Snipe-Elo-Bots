@@ -10,7 +10,7 @@ import { handleHallOfFameRequest } from "../src/hallOfFameHttp";
 import { canonicalLeaderboardLabel, initIdentityMap } from "../src/identityMap";
 import { createSnipeLinker } from "../src/snipeLinks";
 
-test("awards pick the right winners, ties and time window", () => {
+test("awards pick the right winners, ties and time window", async () => {
   // Eastern time: 2 AM and 6 AM on Sep 1.
   const night = Date.parse("2026-09-01T06:00:00Z");
   const morning = Date.parse("2026-09-01T10:00:00Z");
@@ -18,7 +18,7 @@ test("awards pick the right winners, ties and time window", () => {
     snipeId, sniperId, snipedId, createdAt, type: "snipe", sniperBefore: 1000, snipedBefore: 1000, sniperDelta: 16,
     channelId: "C1", messageId: `${snipeId}.5`, ...extra,
   });
-  const awards = computeHallOfFameAwards(
+  const awards = await computeHallOfFameAwards(
     [
       snipe("1", "ann", "bob", night),
       snipe("2", "bob", "ann", morning, { snipedBefore: 1100 }),
@@ -29,7 +29,7 @@ test("awards pick the right winners, ties and time window", () => {
       snipe("5", "bob", "cat", morning, { snipedBefore: 1900, sniperDelta: 0 }),
     ],
     (id) => id,
-    (s) => `link ${s.messageId}`
+    async (s) => `link ${s.messageId}`
   );
   const got = Object.fromEntries(awards.map((a) => [a.key, [a.winners.map((w) => [...w.names, w.victims, w.link].filter(Boolean).join(" / ")), a.stat]]));
   assert.deepEqual(got, {
@@ -64,7 +64,6 @@ test("shared-pool season archives with awards and shows next to old Slack season
   db.applySnipe({ ...snipe, sniperId: "1", snipedIds: ["slack:U2", "3"] });
 
   const slack = {
-    auth: { test: async () => ({ url: "https://scotty.slack.com/" }) },
     users: { info: async () => assert.fail("Slack photos are private to the workspace") },
   };
   const server = http.createServer((req, res) => {
@@ -125,13 +124,57 @@ test("shared-pool season archives with awards and shows next to old Slack season
   assert.deepEqual(later.awards, []);
 });
 
-test("snipes link to their Slack or Discord message", async () => {
+test("snipes link to Discord, using the bridged copy for Slack ones", async (t) => {
   process.env.DISCORD_BRIDGED_GUILD_ID = "77";
-  const linkOf = await createSnipeLinker({ auth: { test: async () => ({ url: "https://scotty.slack.com/" }) } });
-  assert.equal(
-    linkOf({ channelId: "C04V9AX1Q79", messageId: "1774476487.462399" }),
-    "https://scotty.slack.com/archives/C04V9AX1Q79/p1774476487462399"
-  );
-  assert.equal(linkOf({ channelId: "88", messageId: "99" }), "https://discord.com/channels/77/88/99");
-  assert.equal(linkOf({ channelId: "88", messageId: null }), null);
+  process.env.DISCORD_BOT_TOKEN = "x";
+  const db = new EloDb(":memory:");
+  t.after(() => db.close());
+  db.setMeta("shared", "discord_snipe_channel_id", "88");
+  db.updateProfileDisplayName("slack:U1", "slack", "Nandan Nair");
+  initIdentityMap(db);
+
+  // 2026-09-14T23:13:55.861Z
+  const slackSnipe = { channelId: "C04V9AX1Q79", messageId: "1789427635.861629", sniperId: "slack:U1" };
+  const message = (id: string, username: string, secondsAfter: number, extra = {}) => ({
+    id, author: { username }, timestamp: new Date(1789427635861 + secondsAfter * 1000).toISOString(),
+    webhook_id: "5", attachments: [{ content_type: "image/jpeg" }], ...extra,
+  });
+  let status = 200;
+  let messages: unknown[] = [];
+  const urls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    urls.push(url);
+    return Response.json(messages, { status });
+  });
+  const linkOf = createSnipeLinker(db, "shared");
+
+  // Discord snipes need no lookup.
+  assert.equal(await linkOf({ channelId: "88", messageId: "99", sniperId: "2" }), "https://discord.com/channels/77/88/99");
+  assert.equal(await linkOf({ channelId: "88", messageId: null, sniperId: "2" }), null);
+  assert.equal(urls.length, 0);
+
+  // Newest first, like Discord. Not a person who typed the name, someone else's photo, or a later one.
+  messages = [
+    message("6", "Nandan Nair", 3600),
+    message("5", "Nandan Nair", 40),
+    message("4", "nandan nair", 3),
+    message("3", "Someone Else", 2),
+    message("2", "Nandan Nair", 1, { webhook_id: undefined }),
+  ];
+  assert.equal(await linkOf(slackSnipe), "https://discord.com/channels/77/88/4");
+  // The search starts 5 seconds before the Slack message.
+  const after = BigInt(new URL(urls[0]).searchParams.get("after")!);
+  assert.equal(Number((after >> 22n) + 1420070400000n), 1789427635861 - 5000);
+
+  // Renamed since: fine if there's one bridged photo, but never a guess between two.
+  messages = [message("7", "Old Name", 2)];
+  assert.equal(await linkOf(slackSnipe), "https://discord.com/channels/77/88/7");
+  messages = [message("8", "Other", 9), message("7", "Old Name", 2)];
+  assert.equal(await linkOf(slackSnipe), null);
+
+  // No access means no link; an outage means try again later.
+  status = 403;
+  assert.equal(await linkOf(slackSnipe), null);
+  status = 503;
+  await assert.rejects(linkOf(slackSnipe));
 });

@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import { parseLeaderboardTopN } from "../leaderboardConfig";
+import { parseGuildSnipeChannels } from "./guildSnipeChannels";
 dotenv.config({ quiet: true });
 
 function requireEnv(name: string): string {
@@ -8,29 +9,6 @@ function requireEnv(name: string): string {
     throw new Error(`Missing required env var: ${name}`);
   }
   return v.trim();
-}
-
-function parseGuildSnipeChannels(): Map<string, string> {
-  const m = new Map<string, string>();
-  const multi = process.env.DISCORD_GUILD_SNIPE_CHANNELS?.trim();
-  if (multi) {
-    for (const part of multi.split(",")) {
-      const seg = part.trim();
-      if (!seg) continue;
-      const idx = seg.indexOf(":");
-      if (idx <= 0) continue;
-      const guildId = seg.slice(0, idx).trim();
-      const channelId = seg.slice(idx + 1).trim();
-      if (guildId && channelId) m.set(guildId, channelId);
-    }
-  }
-  if (m.size === 0) {
-    const g = process.env.DISCORD_GUILD_ID?.trim();
-    const c = process.env.DISCORD_SNIPE_CHANNEL_ID?.trim();
-    if (g && c) m.set(g, c);
-  }
-  // Empty is allowed: moderators can set per-guild channel later with /setsnipechannel.
-  return m;
 }
 
 const guildSnipeChannels = parseGuildSnipeChannels();

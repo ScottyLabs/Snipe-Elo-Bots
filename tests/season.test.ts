@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EloDb } from "../src/db";
 import { initIdentityMap } from "../src/identityMap";
-import { closeEndedSeason, rebuildOldFormatSeason, seasonAnnouncement } from "../src/seasonSchedule";
+import { closeEndedSeason, rebuildSlackLinkedSeason, seasonAnnouncement } from "../src/seasonSchedule";
 import { latestEndedSemester } from "../src/semesters";
 
 test("semesters end the day after the last exam day", () => {
@@ -21,11 +21,11 @@ test("semesters end the day after the last exam day", () => {
   assert.deepEqual(latestEndedSemester("2026-12-31"), { label: "26F", previousLastDay: "2026-07-31", lastDay: "2026-12-14" });
 });
 
-test("a season closes once, resets ratings, keeps snipes and can't ping", (t) => {
+test("a season closes once, resets ratings, keeps snipes and can't ping", async (t) => {
   const db = new EloDb(":memory:");
   t.after(() => db.close());
   initIdentityMap(db);
-  const linkOf = () => "https://discord.com/channels/1/2/3";
+  const linkOf = async () => "https://discord.com/channels/1/2/3";
   db.updateProfileDisplayName("slack:U1", "slack", "<!channel> <@U1>");
   const snipe = { guildId: "shared", type: "snipe" as const, channelId: "C1", threadTs: "1", sourceMessageTs: null };
 
@@ -36,7 +36,7 @@ test("a season closes once, resets ratings, keeps snipes and can't ping", (t) =>
   t.mock.timers.setTime(Date.parse("2026-12-20T16:00:00Z"));
   db.applySnipe({ ...snipe, sniperId: "2", snipedIds: ["3"] });
 
-  const closed = closeEndedSeason(db, "shared", Date.now(), linkOf);
+  const closed = await closeEndedSeason(db, "shared", Date.now(), linkOf);
   assert.equal(closed?.label, "26F");
   // Only the October snipe falls inside 26F.
   assert.equal(closed.awards.find((a) => a.key === "most_snipes")?.stat, "1 snipe");
@@ -45,20 +45,19 @@ test("a season closes once, resets ratings, keeps snipes and can't ping", (t) =>
   assert.equal(db.getSeasonSnipes("shared", 0).length, 3);
   assert.doesNotMatch(seasonAnnouncement(closed), /<[@!#]/);
 
-  // 26F as production saved it at first: joined names and string awards. Ratings must survive the rebuild.
+  // 26F as production saved it, with Slack links. Ratings must survive the rebuild.
   const [saved] = db.listHallOfFameCycles("shared");
-  const oldAwards = saved.awards.map((a) => ({ ...a, winners: a.winners.map((w) => w.names.join(" & ")) }));
-  db.updateHallOfFameCycle(saved.cycleId, saved.snapshot.map((r) => ({ ...r, displayName: "a || b" })), oldAwards as never);
-  rebuildOldFormatSeason(db, "shared", Date.now(), linkOf);
-  assert.deepEqual(db.listHallOfFameCycles("shared")[0], saved);
-  // And as the next version saved it: names without player IDs.
-  const noIds = saved.awards.map((a) => ({ ...a, winners: a.winners.map(({ names }) => ({ names })) }));
-  db.updateHallOfFameCycle(saved.cycleId, saved.snapshot, noIds as never);
-  rebuildOldFormatSeason(db, "shared", Date.now(), linkOf);
+  const slackLinks = saved.awards.map((a) => ({
+    ...a,
+    winners: a.winners.map((w) => (w.victims ? { ...w, link: "https://scottylabs.slack.com/archives/C1/p1" } : w)),
+  }));
+  assert.notDeepEqual(slackLinks, saved.awards);
+  db.updateHallOfFameCycle(saved.cycleId, saved.snapshot, slackLinks);
+  await rebuildSlackLinkedSeason(db, "shared", Date.now(), linkOf);
   assert.deepEqual(db.listHallOfFameCycles("shared")[0], saved);
 
-  assert.equal(closeEndedSeason(db, "shared", Date.now(), linkOf), null);
+  assert.equal(await closeEndedSeason(db, "shared", Date.now(), linkOf), null);
   // Deleting a bad archive must not close the season again with reset ratings.
   db.deleteLatestHallOfFameCycle("shared");
-  assert.equal(closeEndedSeason(db, "shared", Date.now(), linkOf), null);
+  assert.equal(await closeEndedSeason(db, "shared", Date.now(), linkOf), null);
 });

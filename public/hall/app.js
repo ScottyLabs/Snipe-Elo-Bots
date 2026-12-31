@@ -44,7 +44,7 @@ function snipeDetails({ victims, link }) {
   if (!victims) return null;
   const details = el("p", "victims", victims);
   if (link) {
-    const a = el("a", "", link.startsWith("https://discord.com/") ? "See the snipe on Discord" : "See the snipe on Slack");
+    const a = el("a", "", "See the snipe on Discord");
     a.href = link;
     a.target = "_blank";
     a.rel = "noopener";
