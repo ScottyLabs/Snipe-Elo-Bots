@@ -95,6 +95,12 @@ export function canonicalLeaderboardLabel(canonicalId: string): string {
   return names.join(' || ') || canonicalId;
 }
 
+// One name per player, for the hall of fame: Slack's, or Discord's when there is no Slack name.
+export function canonicalPlayerName(canonicalId: string): string {
+  const profile = _db.getProfileByCanonical(canonicalId);
+  return profile?.slackDisplayName || profile?.discordDisplayName || canonicalId;
+}
+
 // Cache Slack display name into player_profiles (call after resolving name during snipe).
 // Only has effect in unified mode; caller must guard on config.sharedGuildId.
 export function cacheSlackDisplayName(slackId: string, displayName: string): void {

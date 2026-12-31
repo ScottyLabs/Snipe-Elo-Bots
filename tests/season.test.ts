@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EloDb } from "../src/db";
 import { initIdentityMap } from "../src/identityMap";
-import { closeEndedSeason, seasonAnnouncement } from "../src/seasonSchedule";
+import { closeEndedSeason, rebuildOldFormatSeason, seasonAnnouncement } from "../src/seasonSchedule";
 import { latestEndedSemester } from "../src/semesters";
 
 test("semesters end the day after the last exam day", () => {
@@ -43,6 +43,13 @@ test("a season closes once, resets ratings, keeps snipes and can't ping", (t) =>
   assert.ok(db.getAllPlayersSorted("shared").every((p) => p.rating === 1000));
   assert.equal(db.getSeasonSnipes("shared", 0).length, 3);
   assert.doesNotMatch(seasonAnnouncement(closed), /<[@!#]/);
+
+  // 26F as production saved it: joined names and string awards. Ratings must survive the rebuild.
+  const [saved] = db.listHallOfFameCycles("shared");
+  const oldAwards = saved.awards.map((a) => ({ ...a, winners: a.winners.map((w) => w.names.join(" & ")) }));
+  db.updateHallOfFameCycle(saved.cycleId, saved.snapshot.map((r) => ({ ...r, displayName: "a || b" })), oldAwards as never);
+  rebuildOldFormatSeason(db, "shared", Date.now());
+  assert.deepEqual(db.listHallOfFameCycles("shared")[0], saved);
 
   assert.equal(closeEndedSeason(db, "shared", Date.now()), null);
   // Deleting a bad archive must not close the season again with reset ratings.

@@ -1662,6 +1662,13 @@ export class EloDb {
     this.checkpoint();
   }
 
+  updateHallOfFameCycle(cycleId: string, snapshot: HallOfFameSnapshotRow[], awards: HallOfFameAward[]): void {
+    this.db
+      .prepare(`UPDATE hall_of_fame_cycles SET snapshot_json = ?, awards_json = ? WHERE cycle_id = ?`)
+      .run(JSON.stringify(snapshot), JSON.stringify(awards), cycleId);
+    this.checkpoint();
+  }
+
   listHallOfFameCycles(guildId: string): HallOfFameCycle[] {
     const rows = this.db
       .prepare(

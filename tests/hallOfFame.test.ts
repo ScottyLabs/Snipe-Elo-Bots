@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { EloDb } from "../src/db";
 import { computeHallOfFameAwards } from "../src/hallOfFameAwards";
 import { handleHallOfFameRequest } from "../src/hallOfFameHttp";
-import { initIdentityMap } from "../src/identityMap";
+import { canonicalLeaderboardLabel, initIdentityMap } from "../src/identityMap";
 
 test("awards pick the right winners, ties and time window", () => {
   // Eastern time: 2 AM and 6 AM on Sep 1.
@@ -28,17 +28,21 @@ test("awards pick the right winners, ties and time window", () => {
     ],
     (id) => id
   );
-  const got = Object.fromEntries(awards.map((a) => [a.key, [a.winners, a.stat]]));
+  const got = Object.fromEntries(awards.map((a) => [a.key, [a.winners.map((w) => [...w.names, w.victims].filter(Boolean).join(" / ")), a.stat]]));
   assert.deepEqual(got, {
     most_snipes: [["ann", "bob"], "3 snipes"],
     most_sniped: [["cat"], "Sniped 3 times"],
-    rivalry: [["ann & bob", "bob & cat"], "2 snipes between them"],
+    rivalry: [["ann / bob", "bob / cat"], "2 snipes between them"],
     pacifist: [["cat"], "Sniped 3 times, 0 snipes"],
     night: [["ann"], "1 late-night snipe"],
     variety: [["ann"], "3 different victims"],
-    group: [["ann"], "2 people at once"],
-    upset: [["bob"], "Target was 100 points higher"],
+    group: [["ann / In the photo: cat, dan"], "2 people at once"],
+    upset: [["bob / The giant: ann"], "Target was 100 points higher"],
   });
+  // Runners-up who tie are all kept, under one score.
+  assert.deepEqual(awards.find((a) => a.key === "most_sniped")?.runnersUp, [
+    { stat: "Sniped 1 time", entries: [{ names: ["ann"] }, { names: ["bob"] }, { names: ["dan"] }] },
+  ]);
 });
 
 test("shared-pool season archives with awards and shows next to old Slack seasons", async (t) => {
@@ -76,13 +80,15 @@ test("shared-pool season archives with awards and shows next to old Slack season
 
   assert.equal((await archive({ title: "Season 2" })).status, 200);
   const { cycles } = (await (await fetch(`${base}/cycles`)).json()) as {
-    cycles: { title: string; snapshot: { displayName: string }[]; awards: { key: string; winners: string[] }[] }[];
+    cycles: { title: string; snapshot: { displayName: string }[]; awards: { key: string; winners: { names: string[] }[] }[] }[];
   };
   assert.deepEqual(cycles.map((c) => c.title), ["Season 2", "Season 1"]);
-  // Both names only when both are known, and never "null".
-  assert.deepEqual(cycles[0].snapshot.map((r) => r.displayName).sort(), ["Ann Slack || ann", "Bob Slack", "cat"]);
-  assert.deepEqual(cycles[0].awards.find((a) => a.key === "most_snipes")?.winners, ["Ann Slack || ann"]);
+  // Slack's name when there is one, otherwise Discord's.
+  assert.deepEqual(cycles[0].snapshot.map((r) => r.displayName).sort(), ["Ann Slack", "Bob Slack", "cat"]);
+  assert.deepEqual(cycles[0].awards.find((a) => a.key === "most_snipes")?.winners, [{ names: ["Ann Slack"] }]);
   assert.deepEqual(cycles[1].awards, []);
+  // The chat leaderboard still shows both names when both are known.
+  assert.deepEqual(["1", "slack:U2", "3"].map(canonicalLeaderboardLabel), ["Ann Slack || ann", "Bob Slack", "cat"]);
 
   // Snipes from before the season started don't count.
   const later = (await (await archive({ title: "Empty", startedAt: Date.now() + 60_000 })).json()) as { awards: unknown[] };

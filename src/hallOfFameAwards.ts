@@ -12,15 +12,19 @@ export type SeasonSnipe = {
   sniperDelta: number;
 };
 
+/** One person, or two for awards shared by a pair. */
+export type AwardEntry = { names: string[] };
+
 /** Stored as final text, so past seasons never change when award wording does. */
 export type HallOfFameAward = {
   key: string;
   title: string;
   charge: string;
   stat: string;
-  /** More than one name means a tie. */
-  winners: string[];
-  runnersUp: { name: string; stat: string }[];
+  /** More than one entry means a tie. `victims` says who was hit, for awards about a single snipe. */
+  winners: (AwardEntry & { victims?: string })[];
+  /** The next best scores, each with everyone who tied on it. */
+  runnersUp: { stat: string; entries: AwardEntry[] }[];
 };
 
 type AwardRule = {
@@ -30,9 +34,12 @@ type AwardRule = {
   stat: (n: number) => string;
   /** Score per player ID, or per "idA|idB" for awards shared by a pair. */
   score: (snipes: SeasonSnipe[]) => Map<string, number>;
+  /** For awards about a single snipe: the rows of the snipe that scored `n`. */
+  winningSnipe?: (snipesByWinner: SeasonSnipe[], n: number) => SeasonSnipe[];
+  victimsLabel?: string;
 };
 
-const RUNNERS_UP = 2;
+const RUNNER_UP_SCORES = 2;
 
 function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -121,6 +128,11 @@ const RULES: AwardRule[] = [
       }
       return best;
     },
+    winningSnipe: (snipes, n) => {
+      const [snipeId] = [...countBy(snipes, (s) => s.snipeId)].find(([, count]) => count === n)!;
+      return snipes.filter((s) => s.snipeId === snipeId);
+    },
+    victimsLabel: "In the photo",
   },
   {
     key: "upset",
@@ -134,6 +146,8 @@ const RULES: AwardRule[] = [
       }
       return best;
     },
+    winningSnipe: (snipes, n) => [snipes.find((s) => s.sniperDelta > 0 && s.snipedBefore - s.sniperBefore === n)!],
+    victimsLabel: "The giant",
   },
 ];
 
@@ -142,22 +156,28 @@ export function computeHallOfFameAwards(
   snipes: SeasonSnipe[],
   nameOf: (playerId: string) => string
 ): HallOfFameAward[] {
-  const label = (key: string) => key.split("|").map(nameOf).join(" & ");
+  const namesOf = (key: string) => key.split("|").map(nameOf);
   const awards: HallOfFameAward[] = [];
   for (const rule of RULES) {
     const ranked = [...rule.score(snipes)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     if (ranked.length === 0) continue;
     const top = ranked[0][1];
     const winners = ranked.filter(([, n]) => n === top);
+    const nextScores = [...new Set(ranked.map(([, n]) => n))].slice(1, 1 + RUNNER_UP_SCORES);
     awards.push({
       key: rule.key,
       title: rule.title,
       charge: rule.charge,
       stat: rule.stat(top),
-      winners: winners.map(([key]) => label(key)),
-      runnersUp: ranked
-        .slice(winners.length, winners.length + RUNNERS_UP)
-        .map(([key, n]) => ({ name: label(key), stat: rule.stat(n) })),
+      winners: winners.map(([key]) => {
+        if (!rule.winningSnipe) return { names: namesOf(key) };
+        const hit = rule.winningSnipe(snipes.filter((s) => s.sniperId === key), top);
+        return { names: namesOf(key), victims: `${rule.victimsLabel}: ${hit.map((s) => nameOf(s.snipedId)).join(", ")}` };
+      }),
+      runnersUp: nextScores.map((score) => ({
+        stat: rule.stat(score),
+        entries: ranked.filter(([, n]) => n === score).map(([key]) => ({ names: namesOf(key) })),
+      })),
     });
   }
   return awards;

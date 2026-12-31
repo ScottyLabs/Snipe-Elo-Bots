@@ -7,7 +7,7 @@ import type { EloDb, HallOfFameSnapshotRow, PlayerRating } from "./db";
 import { takeDiscordHumanLeaderboardPaged } from "./discordDisplayNames";
 import type { GraphHttpPlatformContext } from "./graphHttpPlatformContext";
 import { computeHallOfFameAwards } from "./hallOfFameAwards";
-import { canonicalLeaderboardLabel } from "./identityMap";
+import { canonicalPlayerName } from "./identityMap";
 import { opsLog } from "./opsLog";
 import { takeSlackHumanLeaderboardPaged, type SlackInfoClient } from "./slackDisplayNames";
 import { SLACK_GUILD_ID } from "./tenants";
@@ -223,7 +223,7 @@ export async function handleHallOfFameRequest(
       if (config.sharedGuildId && guildId === config.sharedGuildId) {
         // Shared Slack + Discord pool: IDs are canonical, so names come from saved profiles.
         allHumans = sorted.slice(0, topN);
-        nameOf = canonicalLeaderboardLabel;
+        nameOf = canonicalPlayerName;
       } else if (guildId === SLACK_GUILD_ID) {
         const slackClient = ctx.getSlackArchiveClient?.() ?? null;
         if (!slackClient) {

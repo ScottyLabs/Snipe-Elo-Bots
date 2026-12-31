@@ -60,11 +60,6 @@ a {
   margin: 0;
 }
 
-.masthead .motto {
-  font: italic 1.1rem var(--display);
-  color: var(--gold-light);
-}
-
 h1 {
   margin: 0.35rem 0 0.6rem;
   font: 700 clamp(2.75rem, 9vw, 5.5rem) / 1.05 var(--display);
@@ -170,8 +165,10 @@ h2 {
 /* Arched chapel window: night sky, gold stars. */
 .mugshot {
   position: relative;
-  display: grid;
-  place-items: end center;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  gap: 6px;
   height: 190px;
   margin: 0.9rem 0;
   padding-bottom: 18px;
@@ -214,8 +211,65 @@ h2 {
     var(--hall);
 }
 
+/* Smaller scopes when a pair or a tie shares the window. */
+.mugshot[data-count="2"] span {
+  width: 96px;
+  height: 96px;
+  font-size: 1.8rem;
+}
+
+.mugshot[data-count="3"] span {
+  width: 66px;
+  height: 66px;
+  font-size: 1.15rem;
+  background-size: 2px 9px, 2px 9px, 9px 2px, 9px 2px;
+}
+
 .poster .name {
   font: 700 1.45rem / 1.2 var(--display);
+}
+
+.name span {
+  display: block;
+}
+
+.name .and {
+  font-size: 1.1rem;
+  color: #b0123a;
+}
+
+.poster .victims {
+  margin-top: 0.3rem;
+}
+
+.poster ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tie-label {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.tie ul {
+  margin: 0.4rem 0 0.8rem;
+  border-bottom: 1px solid var(--gold);
+}
+
+.tie li {
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--gold);
+}
+
+.tie .name {
+  font-size: 1.2rem;
+}
+
+.more {
+  font-style: italic;
+  color: var(--ink-soft);
 }
 
 .poster .charge {
@@ -235,11 +289,16 @@ h2 {
   border-top: 1px solid var(--gold);
 }
 
-.suspects h4,
-.suspects ul {
+.suspects h4 {
   margin: 0;
-  padding: 0;
-  list-style: none;
+}
+
+.suspects .score {
+  margin-top: 0.5rem;
+  font-weight: 700;
+}
+
+.suspects li {
   overflow-wrap: anywhere;
 }
 

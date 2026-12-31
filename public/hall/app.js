@@ -1,4 +1,5 @@
-const MAX_TIED_NAMES = 3;
+const MAX_TIED = 3;
+const MAX_TOP = 6;
 
 /** Text always goes in as text, never as HTML: names come from Slack and Discord profiles. */
 function el(tag, className, ...children) {
@@ -12,11 +13,6 @@ function formatDate(ts) {
   return new Date(ts).toLocaleDateString(undefined, { dateStyle: "long" });
 }
 
-function joinNames(names) {
-  if (names.length <= MAX_TIED_NAMES) return names.join(", ");
-  return names.slice(0, MAX_TIED_NAMES).join(", ") + " and " + (names.length - MAX_TIED_NAMES) + " more";
-}
-
 function initials(name) {
   return name
     .split(/[^\p{L}\p{N}]+/u)
@@ -26,8 +22,37 @@ function initials(name) {
     .join("");
 }
 
-function poster({ heading, mugshot, name, charge, stat, runnersUp }) {
-  const photo = el("div", "mugshot", el("span", "", mugshot));
+/** Shows the first few entries of a tie, then how many were left out. */
+function capped(entries, render) {
+  const rest = entries.length - MAX_TIED;
+  return [...entries.slice(0, MAX_TIED).map(render), rest > 0 && el("li", "more", "and " + rest + " more")];
+}
+
+function winnerNames(winners) {
+  if (winners.length > 1) {
+    return el(
+      "div",
+      "tie",
+      el("p", "tie-label", winners.length + "-way tie"),
+      el(
+        "ul",
+        "",
+        ...capped(winners, (w) =>
+          el("li", "", el("p", "name", w.names.join(" & ")), w.victims && el("p", "victims", w.victims))
+        )
+      )
+    );
+  }
+  // A pair gets a line each, so it's clear who the two people are.
+  const [{ names, victims }] = winners;
+  const lines = names.flatMap((name, i) => [i > 0 && el("span", "and", "&"), el("span", "", name)]);
+  return el("div", "", el("p", "name", ...lines), victims && el("p", "victims", victims));
+}
+
+function poster({ heading, winners, charge, stat, runnersUp = [] }) {
+  const suspects = [...new Set(winners.flatMap((w) => w.names))].slice(0, MAX_TIED);
+  const photo = el("div", "mugshot", ...suspects.map((name) => el("span", "", initials(name))));
+  photo.dataset.count = suspects.length;
   photo.setAttribute("aria-hidden", "true");
 
   const card = el(
@@ -36,13 +61,15 @@ function poster({ heading, mugshot, name, charge, stat, runnersUp }) {
     el("p", "wanted", "Wanted"),
     el("h3", "", heading),
     photo,
-    el("p", "name", name),
+    winnerNames(winners),
     el("p", "charge", charge),
     el("p", "stat", stat)
   );
-  if (runnersUp && runnersUp.length) {
-    const list = el("ul", "", ...runnersUp.map((r) => el("li", "", r.name + ": " + r.stat)));
-    card.append(el("div", "suspects", el("h4", "", "Also suspected"), list));
+  if (runnersUp.length) {
+    const groups = runnersUp.map((r) =>
+      el("div", "", el("p", "score", r.stat), el("ul", "", ...capped(r.entries, (e) => el("li", "", e.names.join(" & ")))))
+    );
+    card.append(el("div", "suspects", el("h4", "", "Also suspected"), ...groups));
   }
   return card;
 }
@@ -50,8 +77,7 @@ function poster({ heading, mugshot, name, charge, stat, runnersUp }) {
 function awardPoster(award) {
   return poster({
     heading: award.title,
-    mugshot: initials(award.winners[0]),
-    name: joinNames(award.winners) + (award.winners.length > 1 ? " (tie)" : ""),
+    winners: award.winners,
     charge: award.charge,
     stat: award.stat,
     runnersUp: award.runnersUp,
@@ -61,9 +87,8 @@ function awardPoster(award) {
 function rankPoster(row) {
   return poster({
     heading: "Public Enemy No. " + row.rank,
-    mugshot: initials(row.displayName),
-    name: row.displayName,
-    charge: "Finished the season ranked #" + row.rank,
+    winners: [{ names: [row.displayName] }],
+    charge: row.tied ? "Tied for #" + row.rank : "Finished the season ranked #" + row.rank,
     stat: row.rating + " ELO",
   });
 }
@@ -81,8 +106,17 @@ function standings(rows) {
   );
 }
 
+/** Equal ratings share a rank. */
+function withTies(rows) {
+  return rows.map((r) => {
+    const same = rows.filter((other) => other.rating === r.rating);
+    return { ...r, rank: rows.indexOf(same[0]) + 1, tied: same.length > 1 };
+  });
+}
+
 function renderSeason(cycle) {
-  const top = cycle.snapshot.slice(0, 3);
+  const rows = withTies(cycle.snapshot);
+  const top = rows.filter((r) => r.rank <= 3).slice(0, MAX_TOP);
   document.getElementById("case").replaceChildren(
     el(
       "div",
@@ -95,7 +129,7 @@ function renderSeason(cycle) {
     el("section", "board", ...top.map(rankPoster)),
     cycle.awards.length ? el("h2", "section-title", "Season awards") : "",
     cycle.awards.length ? el("section", "board", ...cycle.awards.map(awardPoster)) : "",
-    standings(cycle.snapshot)
+    standings(rows)
   );
 }
 
