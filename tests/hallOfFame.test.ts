@@ -8,13 +8,15 @@ import { EloDb } from "../src/db";
 import { computeHallOfFameAwards } from "../src/hallOfFameAwards";
 import { handleHallOfFameRequest } from "../src/hallOfFameHttp";
 import { canonicalLeaderboardLabel, initIdentityMap } from "../src/identityMap";
+import { createSnipeLinker } from "../src/snipeLinks";
 
 test("awards pick the right winners, ties and time window", () => {
   // Eastern time: 2 AM and 6 AM on Sep 1.
   const night = Date.parse("2026-09-01T06:00:00Z");
   const morning = Date.parse("2026-09-01T10:00:00Z");
   const snipe = (snipeId: string, sniperId: string, snipedId: string, createdAt = morning, extra = {}) => ({
-    snipeId, sniperId, snipedId, createdAt, type: "snipe", sniperBefore: 1000, snipedBefore: 1000, sniperDelta: 16, ...extra,
+    snipeId, sniperId, snipedId, createdAt, type: "snipe", sniperBefore: 1000, snipedBefore: 1000, sniperDelta: 16,
+    channelId: "C1", messageId: `${snipeId}.5`, ...extra,
   });
   const awards = computeHallOfFameAwards(
     [
@@ -26,9 +28,10 @@ test("awards pick the right winners, ties and time window", () => {
       // On cooldown: no rating change, so it can't win Giant Slayer.
       snipe("5", "bob", "cat", morning, { snipedBefore: 1900, sniperDelta: 0 }),
     ],
-    (id) => id
+    (id) => id,
+    (s) => `link ${s.messageId}`
   );
-  const got = Object.fromEntries(awards.map((a) => [a.key, [a.winners.map((w) => [...w.names, w.victims].filter(Boolean).join(" / ")), a.stat]]));
+  const got = Object.fromEntries(awards.map((a) => [a.key, [a.winners.map((w) => [...w.names, w.victims, w.link].filter(Boolean).join(" / ")), a.stat]]));
   assert.deepEqual(got, {
     most_snipes: [["ann", "bob"], "3 snipes"],
     most_sniped: [["cat"], "Sniped 3 times"],
@@ -36,31 +39,39 @@ test("awards pick the right winners, ties and time window", () => {
     pacifist: [["cat"], "Sniped 3 times, 0 snipes"],
     night: [["ann"], "1 late-night snipe"],
     variety: [["ann"], "3 different victims"],
-    group: [["ann / In the photo: cat, dan"], "2 people at once"],
-    upset: [["bob / The giant: ann"], "Target was 100 points higher"],
+    group: [["ann / In the photo: cat, dan / link 3.5"], "2 people at once"],
+    upset: [["bob / The giant: ann / link 2.5"], "Target was 100 points higher"],
   });
   // Runners-up who tie are all kept, under one score.
   assert.deepEqual(awards.find((a) => a.key === "most_sniped")?.runnersUp, [
-    { stat: "Sniped 1 time", entries: [{ names: ["ann"] }, { names: ["bob"] }, { names: ["dan"] }] },
+    { stat: "Sniped 1 time", entries: ["ann", "bob", "dan"].map((id) => ({ names: [id], playerIds: [id] })) },
   ]);
 });
 
 test("shared-pool season archives with awards and shows next to old Slack seasons", async (t) => {
   const db = new EloDb(":memory:");
-  initIdentityMap(db);
   db.upsertPlayerProfile({ canonicalId: "1", slackId: "U1", discordId: "1", source: "manual" });
   db.updateProfileDisplayName("1", "slack", "Ann Slack");
   db.updateProfileDisplayName("1", "discord", "ann");
   db.updateProfileDisplayName("slack:U2", "slack", "Bob Slack");
   db.updateProfileDisplayName("3", "discord", "cat");
-  db.insertHallOfFameCycle({ guildId: "__slack__", title: "Season 1", closedAt: 1, snapshot: [] });
+  // An old plain Slack ID that is linked to Discord.
+  db.upsertPlayerProfile({ canonicalId: "4", slackId: "U4", discordId: "4", source: "manual" });
+  initIdentityMap(db);
+  const old = ["U4", "U5"].map((playerId, i) => ({ rank: i + 1, playerId, displayName: playerId, rating: 1000 }));
+  db.insertHallOfFameCycle({ guildId: "__slack__", title: "Season 1", closedAt: 1, snapshot: old });
   const snipe = { guildId: "shared", type: "snipe" as const, channelId: "C1", threadTs: "1", sourceMessageTs: null };
   db.applySnipe({ ...snipe, sniperId: "1", snipedIds: ["slack:U2", "3"] });
 
+  const slack = {
+    auth: { test: async () => ({ url: "https://scotty.slack.com/" }) },
+    users: { info: async () => assert.fail("Slack photos are private to the workspace") },
+  };
   const server = http.createServer((req, res) => {
     void handleHallOfFameRequest(req, res, {
       db,
       getGuild: async () => null,
+      getSlackArchiveClient: () => slack,
       guildDisplayName: async () => "ScottyLabs",
       resolveDisplayNamesForGuild: async () => new Map(),
       isGuildResolvableForPlayerPanel: async () => true,
@@ -85,12 +96,42 @@ test("shared-pool season archives with awards and shows next to old Slack season
   assert.deepEqual(cycles.map((c) => c.title), ["Season 2", "Season 1"]);
   // Slack's name when there is one, otherwise Discord's.
   assert.deepEqual(cycles[0].snapshot.map((r) => r.displayName).sort(), ["Ann Slack", "Bob Slack", "cat"]);
-  assert.deepEqual(cycles[0].awards.find((a) => a.key === "most_snipes")?.winners, [{ names: ["Ann Slack"] }]);
+  assert.deepEqual(cycles[0].awards.find((a) => a.key === "most_snipes")?.winners, [{ names: ["Ann Slack"], playerIds: ["1"] }]);
   assert.deepEqual(cycles[1].awards, []);
   // The chat leaderboard still shows both names when both are known.
   assert.deepEqual(["1", "slack:U2", "3"].map(canonicalLeaderboardLabel), ["Ann Slack || ann", "Bob Slack", "cat"]);
 
+  const realFetch = globalThis.fetch;
+  const discordLookups: string[] = [];
+  process.env.DISCORD_BOT_TOKEN = "x";
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) =>
+    String(url).startsWith("https://discord.com/")
+      ? (discordLookups.push(url), Response.json({ avatar: String(url).endsWith("/3") ? null : "abc" }))
+      : realFetch(url, init)
+  );
+  const photo = async (id: string) =>
+    (await fetch(`${base}/avatar/${encodeURIComponent(id)}`, { redirect: "manual" })).headers.get("location");
+  assert.equal(await photo("1"), "https://cdn.discordapp.com/avatars/1/abc.png?size=256");
+  assert.equal(await photo("U4"), "https://cdn.discordapp.com/avatars/4/abc.png?size=256");
+  assert.equal(await photo("slack:U2"), null);
+  assert.equal(await photo("3"), null);
+  assert.equal(await photo("U5"), null);
+  // People who aren't on the page can't be looked up.
+  assert.equal(await photo("999"), null);
+  assert.equal(discordLookups.length, 3);
+
   // Snipes from before the season started don't count.
   const later = (await (await archive({ title: "Empty", startedAt: Date.now() + 60_000 })).json()) as { awards: unknown[] };
   assert.deepEqual(later.awards, []);
+});
+
+test("snipes link to their Slack or Discord message", async () => {
+  process.env.DISCORD_BRIDGED_GUILD_ID = "77";
+  const linkOf = await createSnipeLinker({ auth: { test: async () => ({ url: "https://scotty.slack.com/" }) } });
+  assert.equal(
+    linkOf({ channelId: "C04V9AX1Q79", messageId: "1774476487.462399" }),
+    "https://scotty.slack.com/archives/C04V9AX1Q79/p1774476487462399"
+  );
+  assert.equal(linkOf({ channelId: "88", messageId: "99" }), "https://discord.com/channels/77/88/99");
+  assert.equal(linkOf({ channelId: "88", messageId: null }), null);
 });

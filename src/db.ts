@@ -1198,7 +1198,8 @@ export class EloDb {
       SELECT se.snipe_id AS snipeId, se.type AS type, se.created_at AS createdAt,
              epm.sniper_id AS sniperId, epm.sniped_id AS snipedId,
              epm.sniper_before AS sniperBefore, epm.sniped_before AS snipedBefore,
-             epm.sniper_delta AS sniperDelta
+             epm.sniper_delta AS sniperDelta, se.channel_id AS channelId,
+             COALESCE(se.source_message_ts, se.confirmation_message_ts) AS messageId
       FROM event_pair_matches epm
       INNER JOIN snipe_events se ON se.snipe_id = epm.snipe_id
       WHERE se.guild_id = ?

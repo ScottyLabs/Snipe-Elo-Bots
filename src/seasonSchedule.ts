@@ -7,11 +7,12 @@ import { canonicalPlayerName } from "./identityMap";
 import { opsLog } from "./opsLog";
 import { latestEndedSemester, type Semester } from "./semesters";
 import { escapeSlackLeaderboardName } from "./slackDisplayNames";
+import { createSnipeLinker, type SlackAuthClient, type SnipeLinker } from "./snipeLinks";
 
 const LAST_CLOSED_KEY = "last_closed_season";
 const MAX_TIED_NAMES = 3;
 
-type SeasonSlackClient = {
+type SeasonSlackClient = SlackAuthClient & {
   chat: {
     postMessage: (a: {
       channel: string;
@@ -39,23 +40,30 @@ function semesterSnipes(db: EloDb, guildId: string, { previousLastDay, lastDay }
 }
 
 /**
- * 26F was saved with "slack || discord" names and awards as plain strings. Rebuilds it from the kept
+ * 26F was saved with "slack || discord" names and awards without player IDs or links. Rebuilds it from the kept
  * snipes, leaving ranks and ratings alone. Can be deleted once it has run in production.
  */
-export function rebuildOldFormatSeason(db: EloDb, guildId: string, now: number): void {
+export function rebuildOldFormatSeason(db: EloDb, guildId: string, now: number, linkOf: SnipeLinker): void {
   const semester = latestEndedSemester(calendarDateKeyInTimeZone(now, bountyEnv.timezone));
   const cycle = db.listHallOfFameCycles(guildId).find((c) => c.title === semester.label);
-  if (!cycle || typeof cycle.awards[0]?.winners[0] !== "string") return;
+  if (!cycle) return;
+  const winners = cycle.awards.flatMap((a) => a.winners);
+  if (winners.every((w) => w.playerIds && (!w.victims || w.link !== undefined))) return;
   db.updateHallOfFameCycle(
     cycle.cycleId,
     cycle.snapshot.map((r) => ({ ...r, displayName: canonicalPlayerName(r.playerId) })),
-    computeHallOfFameAwards(semesterSnipes(db, guildId, semester), canonicalPlayerName)
+    computeHallOfFameAwards(semesterSnipes(db, guildId, semester), canonicalPlayerName, linkOf)
   );
   opsLog("season.rebuilt", { guildId, label: semester.label });
 }
 
 /** Archives the last finished semester and resets ratings, once. Returns null when there is nothing to close. */
-export function closeEndedSeason(db: EloDb, guildId: string, now: number): ClosedSeason | null {
+export function closeEndedSeason(
+  db: EloDb,
+  guildId: string,
+  now: number,
+  linkOf: SnipeLinker
+): ClosedSeason | null {
   const semester = latestEndedSemester(calendarDateKeyInTimeZone(now, bountyEnv.timezone));
   const { label, previousLastDay, lastDay } = semester;
   if (db.getMeta(guildId, LAST_CLOSED_KEY) === label) return null;
@@ -73,7 +81,7 @@ export function closeEndedSeason(db: EloDb, guildId: string, now: number): Close
     displayName: canonicalPlayerName(p.playerId),
     rating: p.rating,
   }));
-  const awards = computeHallOfFameAwards(snipes, canonicalPlayerName);
+  const awards = computeHallOfFameAwards(snipes, canonicalPlayerName, linkOf);
   db.closeSeason(
     { guildId, title: label, subtitle: `${formatDay(previousLastDay, 1)} to ${formatDay(lastDay)}`, snapshot, awards },
     LAST_CLOSED_KEY
@@ -108,9 +116,14 @@ export function seasonAnnouncement({ label, snapshot, awards }: ClosedSeason): s
 
 /** Closes the shared Slack + Discord pool's season after each CMU semester. Also catches up after downtime. */
 export function startSeasonScheduler(client: SeasonSlackClient, db: EloDb, guildId: string, channelId: string): void {
+  let linkOf: SnipeLinker | null = null;
   const tick = async () => {
     try {
-      const closed = closeEndedSeason(db, guildId, Date.now());
+      if (!linkOf) {
+        linkOf = await createSnipeLinker(client);
+        rebuildOldFormatSeason(db, guildId, Date.now(), linkOf);
+      }
+      const closed = closeEndedSeason(db, guildId, Date.now(), linkOf);
       if (!closed) return;
       await client.chat.postMessage({
         channel: channelId,
@@ -124,7 +137,6 @@ export function startSeasonScheduler(client: SeasonSlackClient, db: EloDb, guild
       opsLog("season.failed", { guildId, error: e instanceof Error ? e.message : String(e) });
     }
   };
-  rebuildOldFormatSeason(db, guildId, Date.now());
   setInterval(() => void tick(), 60_000);
   void tick();
 }

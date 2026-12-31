@@ -3,13 +3,15 @@ import fs from "fs";
 import http from "http";
 import path from "path";
 import { config } from "./config";
-import type { EloDb, HallOfFameSnapshotRow, PlayerRating } from "./db";
+import type { EloDb, HallOfFameCycle, HallOfFameSnapshotRow, PlayerRating } from "./db";
 import { takeDiscordHumanLeaderboardPaged } from "./discordDisplayNames";
 import type { GraphHttpPlatformContext } from "./graphHttpPlatformContext";
 import { computeHallOfFameAwards } from "./hallOfFameAwards";
 import { canonicalPlayerName } from "./identityMap";
 import { opsLog } from "./opsLog";
+import { playerAvatarUrl } from "./playerAvatars";
 import { takeSlackHumanLeaderboardPaged, type SlackInfoClient } from "./slackDisplayNames";
+import { createSnipeLinker, type SlackAuthClient } from "./snipeLinks";
 import { SLACK_GUILD_ID } from "./tenants";
 
 const MIME: Record<string, string> = {
@@ -17,6 +19,7 @@ const MIME: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".svg": "image/svg+xml",
 };
@@ -62,10 +65,20 @@ function resolvePublicGuildId(db: EloDb, url: URL): string | null {
   return guildIds[0] ?? null;
 }
 
+function publicCycles(db: EloDb, guildId: string): HallOfFameCycle[] {
+  const cycles = db.listHallOfFameCycles(guildId);
+  if (guildId === config.sharedGuildId && guildId !== SLACK_GUILD_ID) {
+    // Seasons from before the Slack and Discord pools were merged.
+    cycles.push(...db.listHallOfFameCycles(SLACK_GUILD_ID));
+    cycles.sort((a, b) => b.closedAt - a.closedAt);
+  }
+  return cycles;
+}
+
 export type HallOfFameHttpContext = GraphHttpPlatformContext & {
   getGuild: (guildId: string) => Promise<Guild | null>;
   /** Slack bot only: used to archive `__slack__` without a Discord `Guild`. */
-  getSlackArchiveClient?: () => SlackInfoClient | null;
+  getSlackArchiveClient?: () => (SlackInfoClient & SlackAuthClient) | null;
 };
 
 function clampInt(n: unknown, lo: number, hi: number, fallback: number): number {
@@ -141,14 +154,22 @@ export async function handleHallOfFameRequest(
         json(res, 401, { error: "unauthorized" });
         return true;
       }
-      const cycles = db.listHallOfFameCycles(guildId);
-      if (guildId === config.sharedGuildId && guildId !== SLACK_GUILD_ID) {
-        // Seasons from before the Slack and Discord pools were merged.
-        cycles.push(...db.listHallOfFameCycles(SLACK_GUILD_ID));
-        cycles.sort((a, b) => b.closedAt - a.closedAt);
-      }
+      const cycles = publicCycles(db, guildId);
       const guildName = await ctx.guildDisplayName(guildId);
       json(res, 200, { cycles, guildName });
+      return true;
+    }
+
+    const avatarMatch = /^\/api\/hof\/avatar\/([^/]+)$/.exec(p);
+    if (req.method === "GET" && avatarMatch) {
+      const playerId = decodeURIComponent(avatarMatch[1]);
+      const guildId = resolvePublicGuildId(db, url);
+      // Only people already shown here, so this can't be used to look up anyone else.
+      const listed =
+        guildId && publicCycles(db, guildId).some((c) => c.snapshot.some((row) => row.playerId === playerId));
+      const photo = listed ? await playerAvatarUrl(playerId) : null;
+      if (photo) res.writeHead(302, { Location: photo, "Cache-Control": "max-age=3600" }).end();
+      else res.writeHead(404, { "Cache-Control": "max-age=300" }).end();
       return true;
     }
 
@@ -260,7 +281,11 @@ export async function handleHallOfFameRequest(
         const names = await ctx.resolveDisplayNamesForGuild(guildId, ids);
         awardNameOf = (id) => names.get(id) ?? id;
       }
-      const awards = computeHallOfFameAwards(seasonSnipes, awardNameOf);
+      const awards = computeHallOfFameAwards(
+        seasonSnipes,
+        awardNameOf,
+        await createSnipeLinker(ctx.getSlackArchiveClient?.() ?? null)
+      );
 
       const { cycleId } = db.insertHallOfFameCycle({
         guildId,

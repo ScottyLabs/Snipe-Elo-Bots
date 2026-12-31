@@ -99,6 +99,7 @@ export function slackGraphBoltCustomRoutes(args: {
     { path: "/api/graph/redeem", method: "POST", handler: runAdminHallGraph },
     { path: "/api/graph/data", method: "GET", handler: runAdminHallGraph },
     { path: "/api/graph/player/:playerId", method: "GET", handler: runAdminHallGraph },
+    { path: "/api/hof/avatar/:playerId", method: "GET", handler: runAdminHallGraph },
     { path: "/api/hof/cycles/:cycleId", method: "GET", handler: runAdminHallGraph },
     { path: "/api/hof/cycles", method: "GET", handler: runAdminHallGraph },
     { path: "/api/hof/archive", method: "POST", handler: runAdminHallGraph },

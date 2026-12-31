@@ -22,10 +22,35 @@ function initials(name) {
     .join("");
 }
 
+/** Initials, covered by the person's photo if they have one. */
+function face({ name, playerId }) {
+  const scope = el("span", "", initials(name));
+  const img = new Image();
+  img.alt = "";
+  img.referrerPolicy = "no-referrer";
+  img.onload = () => scope.append(img);
+  img.src = "/api/hof/avatar/" + encodeURIComponent(playerId);
+  return scope;
+}
+
 /** Shows the first few entries of a tie, then how many were left out. */
 function capped(entries, render) {
   const rest = entries.length - MAX_TIED;
   return [...entries.slice(0, MAX_TIED).map(render), rest > 0 && el("li", "more", "and " + rest + " more")];
+}
+
+/** Who was hit, for awards about one snipe, with a link to the message. */
+function snipeDetails({ victims, link }) {
+  if (!victims) return null;
+  const details = el("p", "victims", victims);
+  if (link) {
+    const a = el("a", "", link.startsWith("https://discord.com/") ? "See the snipe on Discord" : "See the snipe on Slack");
+    a.href = link;
+    a.target = "_blank";
+    a.rel = "noopener";
+    details.append(a);
+  }
+  return details;
 }
 
 function winnerNames(winners) {
@@ -37,21 +62,21 @@ function winnerNames(winners) {
       el(
         "ul",
         "",
-        ...capped(winners, (w) =>
-          el("li", "", el("p", "name", w.names.join(" & ")), w.victims && el("p", "victims", w.victims))
-        )
+        ...capped(winners, (w) => el("li", "", el("p", "name", w.names.join(" & ")), snipeDetails(w)))
       )
     );
   }
   // A pair gets a line each, so it's clear who the two people are.
-  const [{ names, victims }] = winners;
-  const lines = names.flatMap((name, i) => [i > 0 && el("span", "and", "&"), el("span", "", name)]);
-  return el("div", "", el("p", "name", ...lines), victims && el("p", "victims", victims));
+  const [winner] = winners;
+  const lines = winner.names.flatMap((name, i) => [i > 0 && el("span", "and", "&"), el("span", "", name)]);
+  return el("div", "", el("p", "name", ...lines), snipeDetails(winner));
 }
 
 function poster({ heading, winners, charge, stat, runnersUp = [] }) {
-  const suspects = [...new Set(winners.flatMap((w) => w.names))].slice(0, MAX_TIED);
-  const photo = el("div", "mugshot", ...suspects.map((name) => el("span", "", initials(name))));
+  const people = winners.flatMap((w) => w.playerIds.map((playerId, i) => [playerId, { playerId, name: w.names[i] }]));
+  // A map, because one person can be in two tied pairs.
+  const suspects = [...new Map(people).values()].slice(0, MAX_TIED);
+  const photo = el("div", "mugshot", ...suspects.map(face));
   photo.dataset.count = suspects.length;
   photo.setAttribute("aria-hidden", "true");
 
@@ -87,7 +112,7 @@ function awardPoster(award) {
 function rankPoster(row) {
   return poster({
     heading: "Public Enemy No. " + row.rank,
-    winners: [{ names: [row.displayName] }],
+    winners: [{ names: [row.displayName], playerIds: [row.playerId] }],
     charge: row.tied ? "Tied for #" + row.rank : "Finished the season ranked #" + row.rank,
     stat: row.rating + " ELO",
   });

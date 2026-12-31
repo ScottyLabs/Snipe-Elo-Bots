@@ -35,25 +35,20 @@ a {
   outline-offset: 3px;
 }
 
-/* The scope ring from her art, with shards of light behind it. */
+/* Her face stays clear up top; the art fades to black behind the text. */
 .masthead {
-  padding: 3.5rem 1.25rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: clamp(560px, 50vw, 860px);
+  padding: 0 1.25rem 2rem;
   text-align: center;
+  text-shadow: 0 0 6px var(--hall), 0 0 18px var(--hall);
   background:
-    radial-gradient(circle at 50% 115%, transparent 399px, var(--crimson) 400px 404px, transparent 405px 413px, rgba(216, 30, 70, 0.45) 414px 415px, transparent 416px),
-    repeating-conic-gradient(from 0deg at 50% 100%, rgba(247, 241, 232, 0.07) 0 3deg, transparent 3deg 11deg),
-    linear-gradient(#17151c, var(--hall));
+    linear-gradient(transparent 45%, rgba(15, 14, 18, 0.88) 68%, var(--hall) 92%),
+    url("lemuen.webp") 50% 42% / cover no-repeat,
+    var(--hall);
   border-bottom: 1px solid var(--gold);
-}
-
-.halo {
-  width: 150px;
-  height: 34px;
-  margin: 0 auto 1.25rem;
-  border: 4px solid var(--ivory);
-  border-radius: 50%;
-  box-shadow: 0 0 16px rgba(243, 163, 166, 0.8), inset 0 0 10px rgba(243, 163, 166, 0.6);
-  transform: rotate(-8deg);
 }
 
 .masthead p {
@@ -201,14 +196,31 @@ h2 {
   height: 112px;
   font: 700 2.3rem var(--display);
   color: var(--pink);
+  position: relative;
+  overflow: hidden;
   border: 3px solid var(--crimson);
   border-radius: 50%;
+  background: var(--hall);
+}
+
+.mugshot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Crosshair, over the photo. */
+.mugshot span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   background:
     linear-gradient(var(--crimson), var(--crimson)) 50% 0 / 2px 18px no-repeat,
     linear-gradient(var(--crimson), var(--crimson)) 50% 100% / 2px 18px no-repeat,
     linear-gradient(var(--crimson), var(--crimson)) 0 50% / 18px 2px no-repeat,
-    linear-gradient(var(--crimson), var(--crimson)) 100% 50% / 18px 2px no-repeat,
-    var(--hall);
+    linear-gradient(var(--crimson), var(--crimson)) 100% 50% / 18px 2px no-repeat;
 }
 
 /* Smaller scopes when a pair or a tie shares the window. */
@@ -222,6 +234,9 @@ h2 {
   width: 66px;
   height: 66px;
   font-size: 1.15rem;
+}
+
+.mugshot[data-count="3"] span::after {
   background-size: 2px 9px, 2px 9px, 9px 2px, 9px 2px;
 }
 
@@ -240,6 +255,12 @@ h2 {
 
 .poster .victims {
   margin-top: 0.3rem;
+}
+
+.victims a {
+  display: block;
+  margin-top: 0.3rem;
+  color: #b0123a;
 }
 
 .poster ul {

@@ -1,4 +1,5 @@
 import { bountyEnv } from "./bountyEnv";
+import type { SnipeLinker } from "./snipeLinks";
 
 /** One sniper/sniped pair from a snipe that still counts (not undone). */
 export type SeasonSnipe = {
@@ -10,10 +11,13 @@ export type SeasonSnipe = {
   sniperBefore: number;
   snipedBefore: number;
   sniperDelta: number;
+  channelId: string;
+  /** The message with the snipe. For Discord makeup snipes, the bot's reply. */
+  messageId: string | null;
 };
 
-/** One person, or two for awards shared by a pair. */
-export type AwardEntry = { names: string[] };
+/** One person, or two for awards shared by a pair. `playerIds` lines up with `names`. */
+export type AwardEntry = { names: string[]; playerIds: string[] };
 
 /** Stored as final text, so past seasons never change when award wording does. */
 export type HallOfFameAward = {
@@ -21,8 +25,8 @@ export type HallOfFameAward = {
   title: string;
   charge: string;
   stat: string;
-  /** More than one entry means a tie. `victims` says who was hit, for awards about a single snipe. */
-  winners: (AwardEntry & { victims?: string })[];
+  /** More than one entry means a tie. Awards about a single snipe also say who was hit and link to it. */
+  winners: (AwardEntry & { victims?: string; link?: string | null })[];
   /** The next best scores, each with everyone who tied on it. */
   runnersUp: { stat: string; entries: AwardEntry[] }[];
 };
@@ -154,9 +158,13 @@ const RULES: AwardRule[] = [
 /** Awards nobody qualified for are left out. */
 export function computeHallOfFameAwards(
   snipes: SeasonSnipe[],
-  nameOf: (playerId: string) => string
+  nameOf: (playerId: string) => string,
+  linkOf: SnipeLinker
 ): HallOfFameAward[] {
-  const namesOf = (key: string) => key.split("|").map(nameOf);
+  const entryOf = (key: string): AwardEntry => {
+    const playerIds = key.split("|");
+    return { names: playerIds.map(nameOf), playerIds };
+  };
   const awards: HallOfFameAward[] = [];
   for (const rule of RULES) {
     const ranked = [...rule.score(snipes)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -170,13 +178,17 @@ export function computeHallOfFameAwards(
       charge: rule.charge,
       stat: rule.stat(top),
       winners: winners.map(([key]) => {
-        if (!rule.winningSnipe) return { names: namesOf(key) };
+        if (!rule.winningSnipe) return entryOf(key);
         const hit = rule.winningSnipe(snipes.filter((s) => s.sniperId === key), top);
-        return { names: namesOf(key), victims: `${rule.victimsLabel}: ${hit.map((s) => nameOf(s.snipedId)).join(", ")}` };
+        return {
+          ...entryOf(key),
+          victims: `${rule.victimsLabel}: ${hit.map((s) => nameOf(s.snipedId)).join(", ")}`,
+          link: linkOf(hit[0]),
+        };
       }),
       runnersUp: nextScores.map((score) => ({
         stat: rule.stat(score),
-        entries: ranked.filter(([, n]) => n === score).map(([key]) => ({ names: namesOf(key) })),
+        entries: ranked.filter(([, n]) => n === score).map(([key]) => entryOf(key)),
       })),
     });
   }
