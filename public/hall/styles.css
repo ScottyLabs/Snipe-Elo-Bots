@@ -35,18 +35,17 @@ a {
   outline-offset: 3px;
 }
 
-/* Her face stays clear up top; the art fades to black behind the text. */
+/* A strip of the art, cropped to her face and hair. The text sits on a dark fade to the left of her face. */
 .masthead {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  min-height: clamp(560px, 50vw, 860px);
-  padding: 0 1.25rem 2rem;
-  text-align: center;
+  justify-content: center;
+  min-height: max(260px, 27.6vw);
+  padding: 1.5rem 5vw;
   text-shadow: 0 0 6px var(--hall), 0 0 18px var(--hall);
   background:
-    linear-gradient(transparent 45%, rgba(15, 14, 18, 0.88) 68%, var(--hall) 92%),
-    url("lemuen.webp") 50% 42% / cover no-repeat,
+    linear-gradient(90deg, rgba(15, 14, 18, 0.95), rgba(15, 14, 18, 0.85) 36%, transparent 47%),
+    url("lemuen.webp") 50% 30% / cover no-repeat,
     var(--hall);
   border-bottom: 1px solid var(--gold);
 }
@@ -57,16 +56,43 @@ a {
 
 h1 {
   margin: 0.35rem 0 0.6rem;
-  font: 700 clamp(2.75rem, 9vw, 5.5rem) / 1.05 var(--display);
+  font: 700 clamp(2.75rem, 5vw, 6rem) / 1.05 var(--display);
   color: var(--pink);
 }
 
 .seasons {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   gap: 0.5rem;
   margin-top: 1.5rem;
+}
+
+.masthead > * {
+  max-width: 36vw;
+}
+
+/* Too narrow to fit beside her face, so the text goes underneath it. */
+@media (max-width: 760px) {
+  .masthead {
+    justify-content: flex-end;
+    align-items: center;
+    min-height: 300px;
+    padding: 0 1.25rem 1.25rem;
+    text-align: center;
+    background:
+      linear-gradient(transparent 30%, rgba(15, 14, 18, 0.88) 55%, var(--hall) 90%),
+      url("lemuen.webp") 50% 85% / cover no-repeat,
+      var(--hall);
+  }
+
+  .masthead > * {
+    max-width: none;
+  }
+
+  .seasons {
+    justify-content: center;
+    margin-top: 0.9rem;
+  }
 }
 
 .seasons button {
